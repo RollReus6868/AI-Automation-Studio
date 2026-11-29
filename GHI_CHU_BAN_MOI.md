@@ -1,4 +1,12 @@
-# AI Automation Studio 1.8.0
+# AI Automation Studio 1.8.1
+
+- **Footage không lặp lại giữa các video.** Clip đã dùng ở **7 dự án gần nhất** bị bỏ khi tìm (Tải footage, Đổi clip, Tìm lại); qua 7 dự án mới thì clip được dùng lại. Đổi số dự án ở mục Footage → thẻ Khoá API → ô **Không dùng lại clip của các dự án gần đây** (0 = cho dùng lại ngay) → **Lưu**. Dòng dưới ô ghi đang tránh bao nhiêu clip.
+- Mỗi thư mục lưu (thư mục `Videos` của một video) tính là một dự án: hai file footage cùng lưu vào một thư mục (vd bản sửa của cùng video) không chặn nhau. App nhớ cả clip đã tải từ trước bản này (các danh sách app đã mở).
+- Trang kết quả đầu toàn clip đã dùng thì app xem thêm trang 2. Vẫn không còn clip mới thì cảnh báo **Lỗi**, ghi rõ clip khớp đã dùng ở dự án nào — thêm cụm từ khoá khác cho cảnh đó, hoặc để cảnh dùng ảnh AI.
+- **Tải tay** cũng tránh trùng: mở trang một clip đã dùng ở dự án gần đây (hoặc ở cảnh khác của video này) thì tiêu đề cửa sổ và khung Tải tay báo ⚠; bấm Download clip đó thì app huỷ file, nhắc chọn clip khác. App nhận ra clip qua địa chỉ trang clip / địa chỉ tải của Pexels và Pixabay; Storyblocks chỉ nhận ra khi bạn mở trang của clip.
+- **Footage đa dạng hơn trong một video:** cảnh có cả khoá Pexels và Pixabay thì app tìm ở cả hai trang rồi mới chọn (nhiều lựa chọn hơn); clip cùng tác giả với clip đã dùng (thường cùng một buổi quay, nhìn giống nhau) hoặc có mô tả gần giống clip của cảnh lân cận bị xếp xuống sau.
+
+## Bản 1.8.0
 
 - **Mục mới: Dashboard** (đầu thanh bên trái) — quản lý và chạy cả quy trình của một video từ một chỗ.
   1. Để mọi file đầu vào của một video vào một thư mục (gọi là **dự án tổng**, vd `G:\My Drive\TBN_16`): `… - prompt anh.txt`, `… - prompt animation.txt`, `… - nhac flowmusic.txt`, `… - thumbnail.txt`, `…_motion.xlsx`, `…_footage.xlsx` — đúng các file skill chia cảnh xuất ra.

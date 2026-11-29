@@ -632,6 +632,9 @@ label > .ap { margin-left: 6px; }
 .ft-tay-so { color: var(--tim); }
 .ft-tay-tai { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--chu); }
 .ft-tay-tai svg { width: 14px; height: 14px; }
+.ft-tay-trung { color: var(--do, #e5484d); font-weight: 600; font-size: 12.5px; }
+.ft-so-o { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
+.ft-so-o input { width: 70px; }
 .ft-dong.ft-dang-tay { outline: 2px solid var(--tim); outline-offset: -2px; }
 .ft-nut .nut-vien.nho.dang { border-color: var(--tim); color: var(--tim); }
 .ft-tom-tat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 10px; font-size: 13px; color: var(--chu-phu); }

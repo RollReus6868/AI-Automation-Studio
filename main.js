@@ -845,13 +845,14 @@ function phienTay(trang) {
   if (!phienTayDaGan.has(ten)) {
     phienTayDaGan.add(ten);
     ses.on('will-download', (_e, item, wc) => {
-      const r = footage && footage.tayNhanTai(item.getFilename());
+      let trangUrl = '';
+      try { trangUrl = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch (_) {}
+      // 1.8.1: truyền cả địa chỉ tải + trang đang mở để nhận ra clip đã dùng ở dự án gần đây (trùng → huỷ).
+      const r = footage && footage.tayNhanTai(item.getFilename(), item.getURL(), trangUrl);
       if (!r) return;   // không ở chế độ tải tay → Electron tự hỏi nơi lưu
       if (r.loi) { item.cancel(); log('warning', `🖐 ${r.loi}`); return; }
       try { fs.mkdirSync(path.dirname(r.tep), { recursive: true }); } catch (_) {}
       item.setSavePath(r.tepTam);
-      let trangUrl = '';
-      try { trangUrl = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch (_) {}
       item.on('updated', () => footage.tayTienDo(item.getReceivedBytes(), item.getTotalBytes()));
       item.once('done', (_ev, st) => {
         try { footage.tayXongTai(st === 'completed', trangUrl, st); } catch (e) { log('error', `🖐 Lưu clip tải tay lỗi: ${e.message}`); }
@@ -875,12 +876,21 @@ function moCuaSoTay(trang, url, tieuDe) {
       ? { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { session: ses, contextIsolation: true, sandbox: true } } }
       : { action: 'deny' }));
     w.on('page-title-updated', (e) => e.preventDefault());
+    // 1.8.1: mở trang của một clip đã dùng ở dự án gần đây → cảnh báo trên tiêu đề cửa sổ (chỉ đọc địa chỉ trang).
+    const xemTrang = (_e, u) => {
+      if (!footage || w.isDestroyed()) return;
+      const r = footage.tayXemTrang(u);
+      w.setTitle(r.trung ? `⚠ Clip này đã dùng ở ${r.trung} — chọn clip khác · ${w.__tieuDe || ''}` : (w.__tieuDe || ''));
+    };
+    w.webContents.on('did-navigate', xemTrang);
+    w.webContents.on('did-navigate-in-page', xemTrang);
     w.on('closed', () => {
       if (cuaSoTay === w) cuaSoTay = null;
       if (!w.__doiTrang && footage) footage.tayDaDong();
     });
     cuaSoTay = w;
   }
+  cuaSoTay.__tieuDe = tieuDe;
   cuaSoTay.setTitle(tieuDe);
   cuaSoTay.loadURL(url).catch(() => {});
   if (cuaSoTay.isMinimized()) cuaSoTay.restore();

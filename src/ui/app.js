@@ -2201,6 +2201,7 @@
     $('#ftRong').value = String(c.rong);
     $('#ftBoQua').checked = !!c.boQuaDaCo;
     $('#ftHienDai').checked = c.boHienDai !== false;
+    if (document.activeElement !== $('#ftCachDuAn')) $('#ftCachDuAn').value = String(c.cachDuAn != null ? c.cachDuAn : 7);
     if (document.activeElement !== $('#ftTayTrang')) $('#ftTayTrang').value = (f.tay && f.tay.bat ? f.tay.trang : c.tayTrang) || 'pexels';
     veFootage();
   }
@@ -2210,6 +2211,8 @@
     const c = f.caiDat, d = f.ds;
     $('#ftPexelsGhi').textContent = c.coPexels ? `✓ Đã lưu khoá (…${c.pexelsDuoi}).` : 'Chưa có khoá.';
     $('#ftPixabayGhi').textContent = c.coPixabay ? `✓ Đã lưu khoá (…${c.pixabayDuoi}).` : 'Chưa có khoá.';
+    const ls = f.lichSu || {};
+    $('#ftLichSuGhi').textContent = !ls.cachDuAn ? 'Đang tắt.' : ls.soClip ? `Đang tránh ${ls.soClip} clip của ${ls.soDuAn} dự án gần nhất.` : 'Chưa có clip nào của dự án khác.';
     $('#ftTenDs').textContent = d ? ` — ${d.ten} (${d.canh.length} cảnh)${d.duAnTen ? ` · dự án ${d.duAnTen}` : ''}` : '';
     if (document.activeElement !== $('#ftThuMuc')) $('#ftThuMuc').value = d ? d.thuMuc : '';
     for (const id of ['#ftChonThuMuc', '#ftMoThuMuc', '#ftXoaDs', '#ftThuMucDuAn']) $(id).disabled = !d;
@@ -2269,13 +2272,14 @@
       ? `<div><b>${esc(t.tenTrang)}</b> · chờ bạn tải cảnh <b class="ft-tay-so">${esc(t.canh)}</b> — từ khoá <code>${esc(t.tuKhoa)}</code>${t.soTuKhoa > 1 ? ` <small class="mo">(cụm ${t.k + 1}/${t.soTuKhoa})</small>` : ''}</div>` +
         `<small class="mo">Chọn clip trong cửa sổ ${esc(t.tenTrang)} rồi bấm Download → app lưu thành số cảnh và mở cảnh kế. Phiên này đã lưu ${t.xong} clip · còn ${t.con} cảnh chưa có footage${t.boQua && t.boQua.length ? ` · bỏ qua ${t.boQua.length}` : ''}.</small>`
       : `<div><b>${esc(t.tenTrang)}</b> · ✓ Mọi cảnh đã có footage (hoặc đã bỏ qua). Phiên này lưu ${t.xong} clip.</div><small class="mo">Muốn tải lại một cảnh: bấm <b>Tải tay</b> ở dòng của cảnh đó.</small>`;
-    datHtml($('#ftTayChu'), tienDo + chu);
+    const canhBao = [t.xemTrung && `⚠ Trang clip đang mở: clip này đã dùng ở ${t.xemTrung} — chọn clip khác.`, t.trung && `⚠ ${t.trung}.`].filter(Boolean);
+    datHtml($('#ftTayChu'), tienDo + canhBao.map((c) => `<div class="ft-tay-trung">${esc(c)}</div>`).join('') + chu);
     for (const id of ['#ftTayTuKhoa', '#ftTayChep', '#ftTayBoQua']) $(id).disabled = t.so == null;
     $('#ftTayTuKhoa').disabled = t.so == null || t.soTuKhoa < 2;
   }
   function ganFootage() {
     $('#ftLuuKhoa').onclick = async () => {
-      const m = { rong: +$('#ftRong').value, boQuaDaCo: $('#ftBoQua').checked, boHienDai: $('#ftHienDai').checked };
+      const m = { rong: +$('#ftRong').value, boQuaDaCo: $('#ftBoQua').checked, boHienDai: $('#ftHienDai').checked, cachDuAn: +$('#ftCachDuAn').value };
       if ($('#ftPexels').value.trim()) m.pexelsKey = $('#ftPexels').value.trim();
       if ($('#ftPixabay').value.trim()) m.pixabayKey = $('#ftPixabay').value.trim();
       const r = await api.call('footageDatCaiDat', m);
