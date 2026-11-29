@@ -90,9 +90,11 @@ module.exports = function e2eFootage({ win, app, footage, LENH, dieuPhoi }) {
 
       ghi('-- 3. Đổi clip cảnh 3 (bấm nút trên dòng)');
       await bam('#ftBang [data-ft="doi"][data-so="3"]');
-      await cho(() => canh(3).clip && canh(3).clip.id === 'pexels-103', 15000, 'đổi clip cảnh 3');
-      kiem(canh(3).clip.id === 'pexels-103', 'cảnh 3 sang clip kế tiếp hợp lệ (bỏ clip có "people")');
-      kiem((await ghiApi()).tai.includes('px103-1080') && fs.statSync(path.join(thu, '0003.mp4')).size === videoMau, 'file 0003.mp4 được thay');
+      // 1.8.1: cảnh "auto" có cả hai khoá → ứng viên gồm cả Pexels lẫn Pixabay (xen kẽ theo độ khớp).
+      await cho(() => canh(3).clip && canh(3).clip.id !== 'pexels-101', 15000, 'đổi clip cảnh 3');
+      const clip3 = canh(3).clip.id;
+      kiem(['pexels-103', 'pixabay-501'].includes(clip3), `cảnh 3 sang clip kế tiếp hợp lệ (bỏ clip có "people" / "city") (${clip3})`);
+      kiem((await ghiApi()).tai.includes(clip3 === 'pexels-103' ? 'px103-1080' : 'pb501-l') && fs.statSync(path.join(thu, '0003.mp4')).size === videoMau, 'file 0003.mp4 được thay');
 
       ghi('-- 4. Bỏ cảnh 9, Lấy lại');
       await bam('#ftBang [data-ft="bo"][data-so="9"]');
@@ -105,6 +107,8 @@ module.exports = function e2eFootage({ win, app, footage, LENH, dieuPhoi }) {
       kiem(fs.existsSync(path.join(thu, '0009.mp4')), 'lấy lại: 0009.mp4 về chỗ cũ');
 
       ghi('-- 5. Pexels hết lượt (429) → Pixabay; tải clip hỏng → Lỗi có lý do; Tải lại');
+      // Bước 5–7 dùng lại từ khoá của danh sách 1 → tắt "không dùng lại clip của dự án gần đây" (bước 8 kiểm riêng).
+      footage.datCaiDat({ cachDuAn: 0 });
       const tep2 = path.join(tam, 'Ban_2_footage.csv');
       fs.writeFileSync(tep2, 'scene,tu_khoa,giay_can,tranh\n20,sand dunes wind,7,city\n22,olive tree,6,\n');
       await cauHinh({ pexels429: true, hongTai: ['px401-1080'] });
@@ -150,7 +154,7 @@ module.exports = function e2eFootage({ win, app, footage, LENH, dieuPhoi }) {
       ghi('-- 6. Danh sách lưu trong dữ liệu app (mở lại app còn)');
       kiem(footage.store.data.footageDs && footage.store.data.footageDs.tep === tep2 && footage.store.data.footage.pexelsKey === 'KHOA-PEXELS-E2E', 'danh sách + khoá nằm trong du-lieu.json');
       footage.napTep(tep);
-      kiem(canh(3).clip && canh(3).clip.id === 'pexels-103' && footage.ds.thuMuc === thu, 'mở lại file cũ: giữ clip đã chọn + thư mục lưu');
+      kiem(canh(3).clip && canh(3).clip.id === clip3 && footage.ds.thuMuc === thu, 'mở lại file cũ: giữ clip đã chọn + thư mục lưu');
       ghi('-- 7. 1.6.6 Tải tay: app mở trang tìm của cảnh, NGƯỜI DÙNG bấm Download (bài kiểm giả lập cú bấm đó), app lưu <số cảnh>.mp4');
       const tep3 = path.join(tam, 'Tay_footage.csv');
       fs.writeFileSync(tep3, 'scene,tu_khoa,giay_can\n30,ancient harbor boats,6\n31,stone well village; old well water,6\n');
@@ -205,6 +209,25 @@ module.exports = function e2eFootage({ win, app, footage, LENH, dieuPhoi }) {
       await cho(() => js("document.querySelector('#ftTayDang').hidden && !document.querySelector('#ftChay').disabled"), 5000, 'giao diện về bình thường');
       kiem(await js("document.querySelector('#ftTayDang').hidden && !document.querySelector('#ftChay').disabled"), 'đóng tải tay: nút Tải footage bật lại');
       LENH.datCaiDat({ duAn: da.id, driveBat: false });
+
+      ghi('-- 8. 1.8.1 Không dùng lại clip của các dự án gần đây (ô số dự án trên giao diện)');
+      await js("(() => { document.querySelector('#ftCachDuAn').value = '7'; return true; })()");
+      kiem(await bam('#ftLuuKhoa'), 'đặt 7 dự án, bấm Lưu');
+      await cho(() => footage.caiDat.cachDuAn === 7, 5000, 'lưu số dự án');
+      const tep4 = path.join(tam, 'Moi_footage.csv');
+      fs.writeFileSync(tep4, 'scene,tu_khoa,giay_can\n40,olive tree,6\n');
+      footage.napTep(tep4);
+      footage.datThuMuc(path.join(tam, 'Moi'));   // trong thư mục tạm của bài kiểm
+      await cho(() => js("/Đang tránh \\d+ clip của \\d+ dự án gần nhất/.test(document.querySelector('#ftLichSuGhi').textContent)"), 5000, 'giao diện báo đang tránh clip');
+      kiem(await js("/Đang tránh \\d+ clip của \\d+ dự án gần nhất/.test(document.querySelector('#ftLichSuGhi').textContent)"), `giao diện: ${await js("document.querySelector('#ftLichSuGhi').textContent")}`);
+      await taiVaCho('lần 5');
+      kiem(canh(40).trangThai === 'loi' && /đã dùng ở dự án/.test(canh(40).loi), `clip olive duy nhất đã dùng ở dự án trước → không dùng lại, Lỗi có lý do (${canh(40).loi})`);
+      kiem(!fs.existsSync(path.join(footage.ds.thuMuc, '0040.mp4')), 'không tải clip trùng');
+      await js("(() => { document.querySelector('#ftCachDuAn').value = '0'; return true; })()");
+      await bam('#ftLuuKhoa');
+      await cho(() => footage.caiDat.cachDuAn === 0, 5000, 'tắt');
+      await taiVaCho('lần 6');
+      kiem(canh(40).trangThai === 'xong' && canh(40).clip.id === 'pexels-401', `0 dự án = cho dùng lại (${canh(40).clip && canh(40).clip.id})`);
 
       if (process.env.FT_ANH) {
         win.setSize(1100, 700);

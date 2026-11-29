@@ -4240,9 +4240,9 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
         const q = new URL(url).searchParams;
         if (url.includes('/v1/videos/search')) {
           if (m.pexels429) return kq(429, {}, { 'x-ratelimit-reset': Math.floor(Date.now() / 1000) + 1800 });
-          return kq(200, { videos: (m.pexelsVid || (() => []))(q.get('query')) }, { 'x-ratelimit-remaining': 150 });
+          return kq(200, { videos: (m.pexelsVid || (() => []))(q.get('query'), +q.get('page') || 1) }, { 'x-ratelimit-remaining': 150 });
         }
-        return kq(200, { hits: (m.pixabayVid || (() => []))(q.get('q')) });
+        return kq(200, { hits: (m.pixabayVid || (() => []))(q.get('q'), +q.get('page') || 1) });
       },
       taiVe: async (url, tep) => { tai.push(url); fs.writeFileSync(tep, `clip ${url}`); return 2048; }
     });
@@ -4273,7 +4273,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
       assert.ok(tai.includes('https://v.pexels/11-1080.mp4') && tai.includes('https://cdn.pixabay/41-l.mp4'));
       assert.ok(goi.filter((g) => g.url.includes('pexels') || g.url.includes('/v1/')).every((g) => g.auth === 'PEXELS-KHOA-1234'), 'khoá Pexels ở header Authorization');
       assert.ok(goi.some((g) => g.url.includes('/api/videos/?key=PIXA-9876')));
-      assert.ok(!goi.some((g) => /pixabay|api\/videos/.test(g.url) && /desert/.test(g.url)), 'Pexels đủ clip thì không gọi Pixabay');
+      assert.ok(goi.some((g) => /api\/videos/.test(g.url) && /desert/.test(g.url)), '1.8.1: cảnh "auto" có cả hai khoá → tìm cả Pixabay cho đa dạng');
       assert.ok(goi[0].url.startsWith('https://pixabay.com/api/videos/') === false && goi.some((g) => g.url.startsWith('https://api.pexels.com/v1/videos/search?query=desert%20dunes%20aerial&orientation=landscape')));
       assert.ok(/0003\tPexels\tTac gia 11\thttps:\/\/www\.pexels\.com\/video\/desert-dunes-11\//.test(fs.readFileSync(path.join(thu, 'nguon-footage.txt'), 'utf8')));
       // Chạy lại: không gọi API lại (đã xong hết).
@@ -4321,14 +4321,13 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
       assert.ok(x5.coSan && x5.trangThai === 'xong' && !x5.clip);
       assert.strictEqual(fs.readFileSync(path.join(thu, '0005.mp4'), 'utf8'), 'tu tai Storyblocks', 'không tải đè');
       assert.ok(!tai.some((u) => /pixabay\/6/.test(u)));
-      // Đổi clip cảnh 3: 11 → 13 (12 bị tránh "people").
+      // Đổi clip cảnh 3 (1.8.1: cảnh "auto" gom cả Pexels lẫn Pixabay, xen kẽ theo độ khớp): 11 → 61 (Pixabay) → 13 (12 bị tránh "people").
       assert.strictEqual((await ql.doi(3)).ok, true);
       const x3 = ql.ds.canh.find((x) => x.so === 3);
-      assert.strictEqual(x3.clip.id, 'pexels-13');
-      assert.strictEqual(fs.readFileSync(path.join(thu, '0003.mp4'), 'utf8'), 'clip https://v.pexels/13-1080.mp4');
-      // Đổi tiếp: hết Pexels → tìm thêm (Pixabay).
+      assert.strictEqual(x3.clip.id, 'pixabay-61');
+      assert.strictEqual(fs.readFileSync(path.join(thu, '0003.mp4'), 'utf8'), 'clip https://cdn.pixabay/61-l.mp4');
       await ql.doi(3);
-      assert.strictEqual(ql.ds.canh.find((x) => x.so === 3).clip.id, 'pixabay-61');
+      assert.strictEqual(ql.ds.canh.find((x) => x.so === 3).clip.id, 'pexels-13');
       // Bỏ / Lấy lại.
       ql.bo(3);
       assert.ok(!fs.existsSync(path.join(thu, '0003.mp4')) && fs.existsSync(path.join(thu, '_bo', '0003.mp4')));
@@ -4340,14 +4339,14 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
       // Mở lại cùng file: giữ clip đã có + thư mục đã chọn.
       ql.datThuMuc(thu);
       ql.napTep(tep);
-      assert.strictEqual(ql.ds.canh.find((x) => x.so === 3).clip.id, 'pixabay-61');
+      assert.strictEqual(ql.ds.canh.find((x) => x.so === 3).clip.id, 'pexels-13');
       assert.strictEqual(ql.ds.canh.find((x) => x.so === 3).trangThai, 'xong');
       assert.strictEqual(ql.ds.thuMuc, thu);
       // Danh sách nhớ theo file bỏ ứng viên (du-lieu.json gọn) — Đổi clip vẫn tìm lại được clip khác.
       assert.ok(Object.values(store.data.footageLuu || {}).every((d) => d.canh.every((x) => !('ungVien' in x))));
       assert.ok(ql.ds.canh.every((x) => !x.ungVien || x.ungVien.length <= 8));
       const doi = await ql.doi(3);
-      assert.ok(doi.ok && doi.clip.id !== 'pixabay-61', JSON.stringify(doi));
+      assert.ok(doi.ok && doi.clip.id !== 'pexels-13', JSON.stringify(doi));
       assert.strictEqual(fs.readFileSync(path.join(thu, '0003.mp4'), 'utf8'), `clip ${tai[tai.length - 1]}`);
     } finally { fs.rmSync(tam, { recursive: true, force: true }); }
   });
@@ -4634,11 +4633,171 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     assert.ok(khoi.length > 500);
     assert.ok(/persist:stock-\$\{trang\}/.test(khoi) && /show: true/.test(khoi));
     for (const cam of ['executeJavaScript', 'sendInputEvent', 'debugger', 'setUserAgent', 'insertCSS', 'preload']) assert.ok(!khoi.includes(cam), `không ${cam} trong cửa sổ tải tay`);
-    assert.ok(/footage\.tayNhanTai\(item\.getFilename\(\)\)/.test(khoi) && /item\.setSavePath\(r\.tepTam\)/.test(khoi) && /footage\.tayXongTai\(st === 'completed'/.test(khoi));
+    assert.ok(/footage\.tayNhanTai\(item\.getFilename\(\), item\.getURL\(\), trangUrl\)/.test(khoi) && /item\.setSavePath\(r\.tepTam\)/.test(khoi) && /footage\.tayXongTai\(st === 'completed'/.test(khoi));
     for (const l of ['footageTayMo', 'footageTayTuKhoa', 'footageTayBoQua', 'footageTayHien', 'footageTayDong']) assert.ok(new RegExp(`\\n  ${l}: `).test(m), `LENH.${l}`);
     assert.ok(/tay: \{ mo: moCuaSoTay, dong: dongCuaSoTay \}/.test(m) && /mauTay: process\.env\.FOOTAGE_TAY_URL/.test(m));
     for (const id of ['ftTayTrang', 'ftTayMo', 'ftTayDang', 'ftTayTuKhoa', 'ftTayChep', 'ftTayBoQua', 'ftTayHien', 'ftTayDong']) assert.ok(html.includes(`id="${id}"`), id);
     assert.ok(/data-ft="tay"/.test(ui) && /goiTay\('footageTayMo', \{ trang: \$\('#ftTayTrang'\)\.value, so \}\)/.test(ui));
+  });
+
+  test('1.8.1 mã clip từ trang clip / địa chỉ tải (Pexels, Pixabay, Storyblocks)', () => {
+    assert.strictEqual(F.idTuTrang('https://www.pexels.com/video/desert-dunes-3045163/'), 'pexels-3045163');
+    assert.strictEqual(F.idTuTrang('https://www.pexels.com/vi-vn/video/con-lac-da-3045163/?x=1'), 'pexels-3045163');
+    assert.strictEqual(F.idTuTrang('https://pixabay.com/videos/night-sky-27706/'), 'pixabay-27706');
+    assert.strictEqual(F.idTuTrang('https://pixabay.com/vi/videos/bau-troi-27706/'), 'pixabay-27706');
+    assert.strictEqual(F.idTuTrang('https://www.storyblocks.com/video/stock/Old-Well-abc123'), 'storyblocks-old-well-abc123');
+    for (const u of ['https://www.pexels.com/search/videos/desert/', 'https://pixabay.com/videos/search/desert/', 'https://www.storyblocks.com/video/search/desert', '']) assert.strictEqual(F.idTuTrang(u), '', u);
+    assert.strictEqual(F.idTuTai('https://videos.pexels.com/video-files/3045163/3045163-hd_1920_1080_25fps.mp4', 'x.mp4', 'pexels'), 'pexels-3045163');
+    assert.strictEqual(F.idTuTai('', '3045163-uhd_3840_2160_25fps.mp4', 'pexels'), 'pexels-3045163');
+    assert.strictEqual(F.idTuTai('https://cdn.pixabay.com/video/2019/10/09/27706-365890968_large.mp4', '', 'pixabay'), 'pixabay-27706');
+    assert.strictEqual(F.idTuTai('', '27706-365890968_large.mp4', 'pixabay'), 'pixabay-27706');
+    assert.strictEqual(F.idTuTai('', '3045163-hd_1920.mp4', 'storyblocks'), '', 'tên file kiểu Pexels nhưng đang ở Storyblocks → không đoán');
+    assert.strictEqual(F.idTuTai('https://x/y.mp4', 'clip.mp4', 'pexels'), '');
+  });
+
+  testAsync('1.8.1 Không dùng lại clip của 7 dự án gần nhất: dự án mới bỏ clip cũ, xem thêm trang 2, hết clip thì báo; quá N dự án thì dùng lại', async () => {
+    const trang1 = [pexelsVid(11, { giay: 9, slug: 'desert-dunes' })], trang2 = [pexelsVid(12, { giay: 9, slug: 'desert-dunes-wind' })];
+    const { ql, goi, tam, store } = dungFootage({ pexelsVid: (q, p) => (/desert/.test(q) ? (p === 2 ? trang2 : trang1) : []) });
+    try {
+      ql.datCaiDat({ pexelsKey: 'PEXELS-KHOA-1234' });
+      assert.strictEqual(ql.caiDat.cachDuAn, 7, 'mặc định 7 dự án');
+      const ds = (ten) => { const t = path.join(tam, `${ten}_footage.csv`); fs.writeFileSync(t, 'scene,tu_khoa,giay_can\n1,desert dunes,6\n'); return t; };
+      const tepA = ds('A'), tepB = ds('B'), tepC = ds('C');
+      ql.napTep(tepA);
+      await ql.chay();
+      assert.strictEqual(ql.ds.canh[0].clip.id, 'pexels-11');
+      assert.ok(!goi.some((g) => /page=2/.test(g.url)), 'chưa bị chặn thì không gọi trang 2');
+      assert.deepStrictEqual(store.data.footageLichSu[tepA].ids, ['pexels-11']);
+      // Dự án B cùng từ khoá: clip 11 đã dùng ở A → xem trang 2 → clip 12.
+      ql.napTep(tepB);
+      assert.deepStrictEqual(ql.trangThai().lichSu, { cachDuAn: 7, tongDuAn: 1, soDuAn: 1, soClip: 1 });
+      await ql.chay();
+      assert.strictEqual(ql.ds.canh[0].clip.id, 'pexels-12', 'không lấy lại clip của dự án A');
+      assert.ok(goi.some((g) => /page=2/.test(g.url)), 'gọi trang 2 khi trang 1 toàn clip đã dùng');
+      // Dự án C: cả 11 và 12 đã dùng → Lỗi, nói rõ đã dùng ở dự án nào.
+      ql.napTep(tepC);
+      const r = await ql.chay();
+      const x = ql.ds.canh[0];
+      assert.deepStrictEqual([r.xong, r.hong, x.trangThai], [0, 1, 'loi']);
+      assert.ok(/không còn clip mới: 2 clip khớp từ khoá nhưng đã dùng ở 2 dự án gần đây, vd dự án "A" \(2 dự án trước\) — thêm cụm từ khoá khác/.test(x.loi), x.loi);
+      // Chỉ tránh 1 dự án gần nhất (B) → C dùng lại được clip 11 của A.
+      ql.datCaiDat({ cachDuAn: 1 });
+      await ql.chay();
+      assert.strictEqual(ql.ds.canh[0].clip.id, 'pexels-11', 'qua N dự án thì clip được dùng lại');
+      // 0 = tắt.
+      ql.datCaiDat({ cachDuAn: 0 });
+      assert.strictEqual(ql.clipDuAnGan(ql.ds).size, 0);
+      assert.strictEqual(ql.trangThai().lichSu.soClip, 0);
+      ql.datCaiDat({ cachDuAn: 99 });
+      assert.strictEqual(ql.caiDat.cachDuAn, 50);
+      ql.datCaiDat({ cachDuAn: 7 });
+      // Mở lại dự án A: clip của chính A không bị chặn; clip của B, C bị chặn.
+      ql.napTep(tepA);
+      const gan = ql.clipDuAnGan(ql.ds);
+      assert.deepStrictEqual([...gan.keys()].sort(), ['pexels-11', 'pexels-12']);
+      assert.strictEqual(ql.ds.canh[0].clip.id, 'pexels-11');
+      assert.deepStrictEqual(gan.get('pexels-11'), { ten: 'C', thu: 1 });
+      // Đổi clip cũng tránh clip dự án gần đây (11 của C, 12 của B) → hết lựa chọn.
+      const rd = await ql.doi(1);
+      assert.ok(!rd.ok && /đã tránh clip của 7 dự án gần nhất/.test(rd.loi), JSON.stringify(rd));
+      // Bỏ clip của cảnh → lịch sử của danh sách không còn clip đó.
+      ql.bo(1);
+      assert.deepStrictEqual(store.data.footageLichSu[tepA].ids, []);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  test('1.8.1 Lịch sử clip dựng lại từ các danh sách app đã nhớ trước 1.8.1 (footageLuu), giữ 60 danh sách', () => {
+    const { ql, tam, store } = dungFootage({});
+    try {
+      const ds = (tep, ten, luc, ids) => ({ tep, ten, duAnTen: `DA ${ten}`, napLuc: luc, luuLuc: luc, canh: ids.map((id, i) => ({ so: i + 1, canh: String(i + 1), trangThai: 'xong', clip: { id } })) });
+      store.data.footageLuu = { '/a.xlsx': ds('/a.xlsx', 'A', 100, ['pexels-1', 'tay-555']), '/b.xlsx': ds('/b.xlsx', 'B', 200, ['pixabay-2']) };
+      store.data.footageDs = ds('/c.xlsx', 'C', 300, ['pexels-3']);
+      const gan = ql.clipDuAnGan(ql.ds);
+      assert.deepStrictEqual([...gan.entries()], [['pixabay-2', { ten: 'DA B · B', thu: 1 }], ['pexels-1', { ten: 'DA A · A', thu: 2 }]], 'mã tay-… (không rõ clip) không tính');
+      // Hai file footage lưu vào CÙNG một thư mục (bản sửa của cùng video) = một dự án, không chặn nhau.
+      store.data.footageLichSu['/a.xlsx'].thuMuc = '/v/Videos';
+      store.data.footageDs.thuMuc = '/v/Videos';
+      assert.deepStrictEqual([...ql.clipDuAnGan(ql.ds).keys()], ['pixabay-2'], 'cùng thư mục Videos → không chặn');
+      store.data.footageLichSu['/b.xlsx'].thuMuc = '/w/Videos';
+      store.data.footageLichSu['/b2.xlsx'] = { ten: 'B2', duAnTen: '', thuMuc: '/w/Videos', tao: 250, ids: ['pexels-9'] };
+      assert.deepStrictEqual(ql.duAnKhac(ql.ds).map((v) => [v.ten, v.ids.sort().join(',')]), [['B2', 'pexels-9,pixabay-2']], 'hai file cùng thư mục gộp thành một dự án');
+      for (let i = 0; i < 70; i++) ql.ghiLichSu(ds(`/x${i}.xlsx`, `X${i}`, 1000 + i, [`pexels-${900 + i}`]));
+      assert.strictEqual(Object.keys(store.data.footageLichSu).length, 60);
+      assert.ok(store.data.footageLichSu['/x69.xlsx'] && !store.data.footageLichSu['/a.xlsx'], 'giữ danh sách mới nhất');
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  testAsync('1.8.1 Tải tay: clip đã dùng ở dự án gần đây → cảnh báo khi mở trang clip, huỷ khi bấm Download; clip tải tay mang mã thật', async () => {
+    const { ql, tam, store } = dungFootage({});
+    ql.o.tay = { mo: () => {}, dong: () => {} };
+    try {
+      store.data.footageLichSu = { '/cu.xlsx': { ten: 'cu', duAnTen: 'Dự án cũ', tao: 1, luc: 1, ids: ['pexels-777', 'pixabay-27706'] } };
+      ql.napTep(path.join(__dirname, 'fixture-footage.xlsx'));
+      ql.tayBatDau({});
+      assert.deepStrictEqual(ql.tayXemTrang('https://www.pexels.com/search/videos/desert/'), { trung: '' });
+      assert.deepStrictEqual(ql.tayXemTrang('https://www.pexels.com/video/desert-777/'), { trung: 'dự án "Dự án cũ · cu" (dự án gần nhất)' });
+      assert.ok(/Dự án cũ/.test(ql.trangThai().tay.xemTrung));
+      // Bấm Download ở trang clip đã dùng → huỷ.
+      const r = ql.tayNhanTai('777-hd_1920_1080_25fps.mp4', 'https://videos.pexels.com/video-files/777/777-hd.mp4', 'https://www.pexels.com/video/desert-777/');
+      assert.ok(r.loi && /đã dùng ở dự án "Dự án cũ · cu"/.test(r.loi) && /app đã huỷ/.test(ql.trangThai().tay.trung), JSON.stringify(r));
+      assert.strictEqual(ql.ds.canh[0].trangThai, 'cho');
+      // Bấm Download ngay ở trang tìm: nhận ra qua địa chỉ tải.
+      assert.ok(ql.tayNhanTai('a.mp4', 'https://videos.pexels.com/video-files/777/777-hd.mp4', 'https://www.pexels.com/search/videos/desert/').loi);
+      // Clip mới → lưu, mã clip thật vào lịch sử.
+      const n = ql.tayNhanTai('888-hd_1920_1080_25fps.mp4', 'https://videos.pexels.com/video-files/888/888-hd.mp4', 'https://www.pexels.com/search/videos/desert/');
+      assert.ok(n.tep && !ql.trangThai().tay.trung);
+      fs.mkdirSync(path.dirname(n.tepTam), { recursive: true });
+      fs.writeFileSync(n.tepTam, Buffer.alloc(2048, 1));
+      ql.tayXongTai(true, 'https://www.pexels.com/search/videos/desert/', 'completed');
+      assert.strictEqual(ql.ds.canh[0].clip.id, 'pexels-888');
+      assert.deepStrictEqual(store.data.footageLichSu[ql.ds.tep].ids, ['pexels-888']);
+      // Cùng clip cho cảnh khác của chính danh sách này → cũng huỷ.
+      const r2 = ql.tayNhanTai('888-hd_1920_1080_25fps.mp4', '', '');
+      assert.ok(/cảnh 0003 của danh sách này/.test(r2.loi), JSON.stringify(r2));
+      // Không rõ mã (Storyblocks từ trang tìm) → vẫn cho tải.
+      ql.tayBatDau({ trang: 'storyblocks' });
+      assert.ok(ql.tayNhanTai('SB_1.mp4', 'https://dl.storyblocks/x.mp4', 'https://www.storyblocks.com/video/search/x').tep);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  test('1.8.1 giao diện + main: ô số dự án, cảnh báo trùng trong cửa sổ tải tay', () => {
+    const m = docNguon('main.js'), ui = docNguon('src/ui/app.js'), html = docNguon('src/ui/index.html', true);
+    assert.ok(html.includes('id="ftCachDuAn"') && html.includes('id="ftLichSuGhi"'));
+    assert.ok(/cachDuAn: \+\$\('#ftCachDuAn'\)\.value/.test(ui) && /t\.xemTrung &&/.test(ui));
+    assert.ok(/did-navigate-in-page', xemTrang/.test(m) && /footage\.tayXemTrang\(u\)/.test(m));
+  });
+
+  testAsync('1.8.1 Đa dạng: cảnh lân cận tránh clip cùng tác giả (cùng buổi quay) và clip mô tả gần giống; cảnh "auto" gom cả Pexels lẫn Pixabay', async () => {
+    const tg = (v, ten) => ({ ...v, user: { name: ten, url: `https://www.pexels.com/@${ten}` } });
+    const vids = [tg(pexelsVid(11, { slug: 'desert-dunes-camel' }), 'An'), tg(pexelsVid(12, { slug: 'desert-dunes-camel-walk' }), 'An'),
+      tg(pexelsVid(13, { slug: 'desert-dunes-camel-caravan' }), 'Binh'), tg(pexelsVid(14, { slug: 'camel-desert-dunes-dusk' }), 'Chi'),
+      tg(pexelsVid(15, { slug: 'old-camel-rider-desert-dunes' }), 'Dung')];
+    const { ql, tam, goi } = dungFootage({ pexelsVid: (q) => (/desert/.test(q) ? vids : []),
+      pixabayVid: (q) => (/desert/.test(q) ? [pixabayVid(71, { slug: 'desert-dunes', tags: 'desert, dunes, sand' })] : []) });
+    try {
+      ql.datCaiDat({ pexelsKey: 'k' });
+      const t = path.join(tam, 'DD_footage.csv');
+      fs.writeFileSync(t, 'scene,tu_khoa,giay_can\n1,desert dunes,6\n2,desert dunes,6\n3,desert dunes,6\n');
+      ql.napTep(t);
+      await ql.chay();
+      const id = ql.ds.canh.map((x) => x.clip.id);
+      assert.strictEqual(id[0], 'pexels-11');
+      assert.notStrictEqual(id[1], 'pexels-12', 'cảnh kế không lấy clip cùng tác giả An');
+      const tacGia = ql.ds.canh.map((x) => x.clip.tacGia);
+      assert.strictEqual(new Set(tacGia).size, 3, `ba cảnh ba tác giả (${tacGia})`);
+      assert.ok(ql.ds.canh.every((x) => typeof x.clip.chu === 'string' && x.clip.chu.length), 'lưu mô tả clip để so độ giống');
+      assert.ok(!goi.some((g) => /api\/videos/.test(g.url)), 'chỉ có khoá Pexels → không gọi Pixabay');
+      // Có cả hai khoá: cảnh "auto" có cả clip Pixabay trong ứng viên.
+      ql.datCaiDat({ pixabayKey: 'p' });
+      ql.timLai();
+      await ql.chay();
+      assert.ok(ql.ds.canh.some((x) => (x.ungVien || []).some((c) => c.id === 'pixabay-71')), 'ứng viên gồm cả Pixabay');
+      // Hàm thuần: không có clip đã dùng → giữ nguyên thứ tự.
+      const ds = [{ id: 'a', nguon: 'pexels', tacGia: 'X', chu: 'desert dunes' }, { id: 'b', nguon: 'pexels', tacGia: 'Y', chu: 'desert dunes' }];
+      assert.deepStrictEqual(F.xepDaDang(ds, []).map((c) => c.id), ['a', 'b']);
+      assert.deepStrictEqual(F.xepDaDang(ds, [{ clip: { nguon: 'pexels', tacGia: 'X', chu: 'sea' }, gan: true }]).map((c) => c.id), ['b', 'a']);
+      assert.deepStrictEqual(F.xepDaDang(ds, [{ clip: { nguon: 'pixabay', tacGia: 'X', chu: 'sea' }, gan: true }]).map((c) => c.id), ['a', 'b'], 'cùng tên nhưng khác trang = khác tác giả');
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
   });
 
   test('1.6.0 Footage: trang Footage trong thanh trái + TEN_TRANG + vòng ẩn/hiện; lệnh có trong LENH; không tải Storyblocks bằng máy; ảnh nhỏ https được hiện', () => {

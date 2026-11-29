@@ -20,7 +20,7 @@ const { docXlsx, docCsv } = require('./doc-xlsx');
 
 const NGUON = ['pexels', 'pixabay'];
 const TEN_NGUON = { pexels: 'Pexels', pixabay: 'Pixabay', storyblocks: 'Storyblocks' };
-const FOOTAGE_MAC_DINH = { pexelsKey: '', pixabayKey: '', rong: 1920, boQuaDaCo: true, mauTen: '{canh}', boHienDai: true, tayTrang: 'pexels' };
+const FOOTAGE_MAC_DINH = { pexelsKey: '', pixabayKey: '', rong: 1920, boQuaDaCo: true, mauTen: '{canh}', boHienDai: true, tayTrang: 'pexels', cachDuAn: 7 };
 
 // ── 1.6.6 Tải tay: trang tìm video của từng trang (chỉ mở trang, không đọc / bấm gì trên trang) ──
 const slugTim = (q) => String(q || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -30,6 +30,62 @@ const TRANG_TAY = {
   // Dạng địa chỉ tìm của Storyblocks chưa đo trên trang thật — trang không mở đúng thì bấm "Chép từ khoá" rồi dán vào ô tìm.
   storyblocks: { ten: 'Storyblocks', tim: (q) => `https://www.storyblocks.com/video/search/${slugTim(q)}` }
 };
+// ── 1.8.1 Không dùng lại clip của các dự án gần đây ──
+const GIU_LICH_SU = 60;   // số danh sách footage nhớ trong lịch sử clip đã dùng
+const laIdThat = (id) => /^(pexels|pixabay|storyblocks)-./.test(String(id || ''));
+/** Mã clip từ địa chỉ trang clip: pexels.com/(vi-vn/)video/<tên>-123/ → pexels-123; pixabay.com/(vi/)videos/<tên>-123/ → pixabay-123. */
+function idTuTrang(url) {
+  const u = String(url || '');
+  let m = u.match(/pexels\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?video\/(?:[^/?#]*-)?(\d+)\/?(?:[?#]|$)/i);
+  if (m) return `pexels-${m[1]}`;
+  m = u.match(/pixabay\.com\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?videos\/(?:[^/?#]*-)?(\d+)\/?(?:[?#]|$)/i);
+  if (m) return `pixabay-${m[1]}`;
+  m = u.match(/storyblocks\.com\/video\/stock\/([^/?#]+)/i);
+  if (m) return `storyblocks-${m[1].toLowerCase()}`;
+  return '';
+}
+/** Mã clip từ địa chỉ / tên file tải về (khi bấm Download ngay ở trang tìm, không mở trang clip). Chưa đo trên trang thật. */
+function idTuTai(urlTai, tenGoc, trang) {
+  const u = String(urlTai || ''), t = String(tenGoc || '');
+  let m = u.match(/videos\.pexels\.com\/video-files\/(\d+)\//i) || (trang === 'pexels' && t.match(/^(\d+)-(?:uhd|hd|sd)_/i));
+  if (m) return `pexels-${m[1]}`;
+  m = u.match(/cdn\.pixabay\.com\/video\/\d{4}\/\d\d\/\d\d\/(\d+)-/i) || u.match(/pixabay\.com\/videos\/download\/video-(\d+)_/i) ||
+    (trang === 'pixabay' && (t.match(/^(\d+)-\d+_(?:large|medium|small|tiny)\./i) || t.match(/^video-(\d+)_/i)));
+  if (m) return `pixabay-${m[1]}`;
+  return '';
+}
+// ── 1.8.1 Đa dạng footage trong một video ──
+const TU_CHUNG_DD = new Set(['video', 'videos', 'footage', 'stock', 'free', 'hd', '4k', 'the', 'a', 'an', 'of', 'and', 'in', 'on', 'with', 'at', 'from']);
+const tuClip = (c) => new Set(String((c && c.chu) || '').split(/\s+/).filter((w) => w.length > 2 && !/^\d+$/.test(w) && !TU_CHUNG_DD.has(w)));
+function giongNhau(a, b) {
+  if (!a.size || !b.size) return 0;
+  let chung = 0;
+  for (const w of a) if (b.has(w)) chung++;
+  return chung / (a.size + b.size - chung);
+}
+/**
+ * Xếp lại ứng viên cho đa dạng (giữ thứ tự khớp từ khoá làm gốc): clip cùng tác giả với clip đã dùng ở cảnh khác
+ * (thường cùng một buổi quay, nhìn y hệt) và clip có mô tả gần giống clip của cảnh lân cận bị đẩy xuống sau.
+ * dung = [{ clip, gan }] — clip đã dùng ở cảnh khác, gan = cảnh đó nằm trong 3 cảnh footage liền trước / sau.
+ */
+function xepDaDang(ds, dung) {
+  if (!dung || !dung.length) return ds;
+  const tacGia = new Map();   // "nguon|tác giả" → gần?
+  for (const { clip, gan } of dung) {
+    if (!clip || !clip.tacGia) continue;
+    const k = `${clip.nguon}|${clip.tacGia}`;
+    tacGia.set(k, tacGia.get(k) || gan);
+  }
+  const tuGan = dung.filter((u) => u.gan && u.clip && u.clip.chu).map((u) => tuClip(u.clip));
+  return ds.map((c, i) => {
+    let phat = 0;
+    const k = `${c.nguon}|${c.tacGia}`;
+    if (c.tacGia && tacGia.has(k)) phat += tacGia.get(k) ? 20 : 6;
+    const tu = tuClip(c);
+    if (tuGan.some((t) => giongNhau(tu, t) >= 0.6)) phat += 10;
+    return { c, diem: i + phat };
+  }).sort((a, b) => a.diem - b.diem).map((v) => v.c);
+}
 const DUOI_VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i;
 /** Địa chỉ trang tìm của cảnh; mau (bài kiểm) = địa chỉ có {q} dùng thay cho mọi trang. */
 function urlTimTay(trang, cau, mau) {
@@ -302,21 +358,94 @@ class QuanLyFootage {
     c.boHienDai = c.boHienDai !== false;
     c.mauTen = String(c.mauTen || '{canh}').trim() || '{canh}';
     if (!TRANG_TAY[c.tayTrang]) c.tayTrang = 'pexels';
+    c.cachDuAn = Math.max(0, Math.min(50, Math.round(+c.cachDuAn) || 0));
     this.store.set({ footage: c });
     this.bao();
     return { ok: true, caiDat: this.trangThai().caiDat };
   }
   get ds() { return this.store.data.footageDs || null; }
-  luu(ds) { this.store.set({ footageDs: ds || this.ds }); this.bao(); }
+  luu(ds) { const d = ds || this.ds; this.store.set({ footageDs: d }); this.ghiLichSu(d); this.bao(); }
+
+  // ── 1.8.1 Lịch sử clip đã dùng theo danh sách (dự án) ──
+  // store.footageLichSu = { [đường dẫn file footage]: { ten, duAnTen, tao, luc, ids: ['pexels-123', …] } }.
+  /** Lịch sử; lần đầu dựng từ các danh sách app đã nhớ (footageLuu + danh sách đang mở) để chặn được cả clip đã tải trước 1.8.1. */
+  lichSu() {
+    let ls = this.store.data.footageLichSu;
+    if (!ls) {
+      ls = {};
+      const cac = [...Object.values(this.store.data.footageLuu || {}), this.store.data.footageDs].filter((d) => d && d.tep && Array.isArray(d.canh));
+      for (const d of cac) {
+        const ids = [...new Set(d.canh.filter((x) => x.clip && x.trangThai === 'xong' && laIdThat(x.clip.id)).map((x) => x.clip.id))];
+        if (ids.length) ls[d.tep] = { ten: d.ten || '', duAnTen: d.duAnTen || '', thuMuc: d.thuMuc || '', tao: d.napLuc || d.luuLuc || 0, luc: d.luuLuc || d.napLuc || 0, ids };
+      }
+      this.store.set({ footageLichSu: ls });
+    }
+    return ls;
+  }
+  /** Cập nhật clip đang dùng của danh sách d vào lịch sử (gọi mỗi lần lưu danh sách; chỉ ghi khi đổi). */
+  ghiLichSu(d) {
+    if (!d || !d.tep || !Array.isArray(d.canh)) return;
+    const ls = this.lichSu();
+    const ids = [...new Set(d.canh.filter((x) => x.clip && x.trangThai === 'xong' && laIdThat(x.clip.id)).map((x) => x.clip.id))];
+    const cu = ls[d.tep];
+    if (cu ? cu.ids.join('|') === ids.join('|') && cu.duAnTen === (d.duAnTen || cu.duAnTen) && cu.thuMuc === (d.thuMuc || '') : !ids.length) return;
+    const moi = { ...ls, [d.tep]: { ten: d.ten || '', duAnTen: d.duAnTen || (cu && cu.duAnTen) || '', thuMuc: d.thuMuc || '', tao: (cu && cu.tao) || d.napLuc || Date.now(), luc: Date.now(), ids } };
+    const giu = Object.entries(moi).sort((a, b) => (b[1].tao || 0) - (a[1].tao || 0)).slice(0, GIU_LICH_SU);
+    this.store.set({ footageLichSu: Object.fromEntries(giu) });
+  }
+  /**
+   * Các dự án khác danh sách d, mới trước: mỗi thư mục lưu (Videos của một video) là một dự án — hai file footage
+   * cùng lưu vào một thư mục (vd bản sửa của cùng video) là một dự án, không chặn nhau. Trả [{ ten, tao, ids }].
+   */
+  duAnKhac(d) {
+    const cung = (x, y) => !!x && !!y && path.resolve(x) === path.resolve(y);
+    const nhom = new Map();
+    for (const [tep, v] of Object.entries(this.lichSu())) {
+      if (tep === (d && d.tep) || !v.ids || !v.ids.length || cung(v.thuMuc, d && d.thuMuc)) continue;
+      const khoa = v.thuMuc ? path.resolve(v.thuMuc) : tep;
+      const ten = v.duAnTen && v.ten && v.duAnTen !== v.ten ? `${v.duAnTen} · ${v.ten}` : v.duAnTen || v.ten;
+      const g = nhom.get(khoa);
+      if (!g) nhom.set(khoa, { ten, tao: v.tao || 0, ids: [...v.ids] });
+      else { if ((v.tao || 0) > g.tao) { g.tao = v.tao || 0; g.ten = ten; } g.ids.push(...v.ids); }
+    }
+    return [...nhom.values()].sort((x, y) => y.tao - x.tao);
+  }
+  /**
+   * Clip của N dự án gần nhất KHÁC dự án của danh sách d — N = cài đặt cachDuAn (mặc định 7, 0 = tắt).
+   * Trả Map id → { ten, thu } (thu = 1 là dự án gần nhất). Sau N dự án mới, clip được dùng lại.
+   */
+  clipDuAnGan(d) {
+    const n = this.caiDat.cachDuAn;
+    const ra = new Map();
+    if (!n) return ra;
+    this.duAnKhac(d).slice(0, n).forEach((v, i) => { for (const id of v.ids) if (!ra.has(id)) ra.set(id, { ten: v.ten, thu: i + 1 }); });
+    return ra;
+  }
+  /** Tóm tắt cho giao diện: đang tránh bao nhiêu clip của bao nhiêu dự án. */
+  tomTatLichSu() {
+    const n = this.caiDat.cachDuAn, khac = this.duAnKhac(this.ds);
+    return { cachDuAn: n, tongDuAn: khac.length, soDuAn: Math.min(n, khac.length), soClip: this.clipDuAnGan(this.ds).size };
+  }
+  /** Clip id đã dùng ở cảnh khác của danh sách đang mở hoặc ở dự án gần đây → chữ cảnh báo; không trùng → ''. */
+  chuTrungClip(d, x, id) {
+    if (!id || !d) return '';
+    const y = d.canh.find((z) => z !== x && z.clip && z.trangThai !== 'bo' && z.clip.id === id);
+    if (y) return `cảnh ${y.canh} của danh sách này`;
+    const t = this.clipDuAnGan(d).get(id);
+    return t ? QuanLyFootage.chuTrung(t) : '';
+  }
+  /** Chữ "dự án X (dự án gần nhất / cách 3 dự án)" cho cảnh báo. */
+  static chuTrung(t) { return `dự án "${t.ten}"${t.thu === 1 ? ' (dự án gần nhất)' : ` (${t.thu} dự án trước)`}`; }
 
   /** Trạng thái cho giao diện — khoá API chỉ báo có / không, không gửi nguyên khoá. */
   trangThai() {
     const c = this.caiDat;
     return {
       caiDat: { coPexels: !!c.pexelsKey, coPixabay: !!c.pixabayKey, rong: c.rong, boQuaDaCo: c.boQuaDaCo, mauTen: c.mauTen, boHienDai: c.boHienDai,
-        pexelsDuoi: c.pexelsKey.slice(-4), pixabayDuoi: c.pixabayKey.slice(-4), tayTrang: c.tayTrang },
+        pexelsDuoi: c.pexelsKey.slice(-4), pixabayDuoi: c.pixabayKey.slice(-4), tayTrang: c.tayTrang, cachDuAn: c.cachDuAn },
       dangChay: this.dangChay,
       tay: this.trangThaiTay(),
+      lichSu: this.tomTatLichSu(),
       // Không gửi danh sách ứng viên (có thể vài nghìn mục) — giao diện chỉ cần clip đang dùng.
       ds: this.ds && { ...this.ds, canh: this.ds.canh.map(({ ungVien, ...x }) => ({ ...x, conLuaChon: Math.max(0, (ungVien || []).length - 1 - x.viTri) })) }
     };
@@ -400,9 +529,9 @@ class QuanLyFootage {
   }
 
   // ── Gọi API ──
-  async goiApi(nguon, tuKhoa, can) {
+  async goiApi(nguon, tuKhoa, can, trang = 1) {
     const c = this.caiDat;
-    const khoa = `${nguon}|${tuKhoa.toLowerCase()}|${c.rong}`;
+    const khoa = `${nguon}|${tuKhoa.toLowerCase()}|${c.rong}${trang > 1 ? `|p${trang}` : ''}`;
     const nho = this.boNho.get(khoa);
     if (nho && Date.now() - nho.luc < GIU_TIM_MS) return nho.ds;
     if ((this.hetLuot[nguon] || 0) > Date.now()) throw Object.assign(new Error(`${TEN_NGUON[nguon]} đang hết lượt gọi`), { hetLuot: true });
@@ -411,11 +540,11 @@ class QuanLyFootage {
     this.lanGoiCuoi = Date.now();
     let url, headers = {};
     if (nguon === 'pexels') {
-      url = `${this.goc.pexels}/v1/videos/search?query=${encodeURIComponent(cauTim(tuKhoa))}&orientation=landscape&per_page=40`;
+      url = `${this.goc.pexels}/v1/videos/search?query=${encodeURIComponent(cauTim(tuKhoa))}&orientation=landscape&per_page=40${trang > 1 ? `&page=${trang}` : ''}`;
       headers = { Authorization: c.pexelsKey };
     } else {
       url = `${this.goc.pixabay}/api/videos/?key=${encodeURIComponent(c.pixabayKey)}&q=${encodeURIComponent(cauTim(tuKhoa).slice(0, 100))}&video_type=film&safesearch=true&per_page=50` +
-        (can ? `&min_width=1280` : '');
+        (can ? `&min_width=1280` : '') + (trang > 1 ? `&page=${trang}` : '');
     }
     let r;
     try { r = await this.o.fetch(url, { headers }); } catch (e) {
@@ -463,7 +592,7 @@ class QuanLyFootage {
    * chữ cần tránh / đồ vật hiện đại, rồi xếp: cụm đứng trước trước, khớp nhiều hơn trước, rồi độ dài / cỡ (xepUngVien).
    * Nguồn đầu không có clip khớp → nguồn kế. Không có clip khớp nào → trả rỗng (cảnh báo Lỗi, dùng ảnh AI).
    */
-  async timUngVien(x, daDung) {
+  async timUngVien(x, daDung, ganDay, d) {
     const loi = [];
     const nguon = this.nguonCho(x);
     if (!nguon.length) throw new Error('Chưa có khoá API Pexels hay Pixabay (nhập ở thẻ Khoá API)');
@@ -473,31 +602,60 @@ class QuanLyFootage {
       const cua = ` ${x.tuKhoa.join(' ').toLowerCase()} `;
       for (const w of TU_HIEN_DAI) if (!cua.includes(` ${w} `) && !cua.includes(` ${w}s `)) tranh.push(w);
     }
+    // 1.8.1: clip đã dùng ở các dự án gần đây (ganDay: Map id → dự án) bị bỏ như clip đã dùng ở cảnh khác.
+    const chan = new Set([...(daDung || []), ...((ganDay && ganDay.keys()) || [])]);
     let lac = 0;
+    const trungGan = new Map();   // id → dự án (clip khớp nhưng đã dùng gần đây)
+    // 1.8.1: cảnh "auto" có cả hai khoá → gom clip của CẢ Pexels và Pixabay rồi mới xếp (nhiều lựa chọn, đa dạng hơn);
+    // cảnh ghi rõ nguồn thì như cũ: nguồn đó trước, không có clip khớp mới sang nguồn kế.
+    const gop = (!x.nguon || x.nguon === 'auto') && nguon.length > 1;
+    const gomChung = new Map();
     for (const n of nguon) {
-      const gom = new Map();   // id → { c, diem, cum, thu }
-      for (let k = 0; k < x.tuKhoa.length; k++) {
-        if (this.dung) return { ds: [], loi };
-        let kq;
-        try { kq = await this.goiApi(n, x.tuKhoa[k], x.giay); } catch (e) {
-          loi.push(this.anKhoa(e.message));
-          if (e.hetLuot || e.saiKhoa) break;   // nguồn này hết lượt / sai khoá → sang nguồn kế
-          continue;
+      const gom = gop ? gomChung : new Map();   // id → { c, diem, cum, thu }
+      // Trang 1 của mọi cụm; còn trống mà có clip khớp bị chặn vì đã dùng gần đây → xem thêm trang 2.
+      for (let trang = 1; trang <= 2; trang++) {
+        if (trang === 2 && (gom.size || ![...trungGan.keys()].some((id) => id.startsWith(`${n}-`)))) break;
+        let dungNguon = false;
+        for (let k = 0; k < x.tuKhoa.length; k++) {
+          if (this.dung) return { ds: [], loi };
+          let kq;
+          try { kq = await this.goiApi(n, x.tuKhoa[k], x.giay, trang); } catch (e) {
+            loi.push(this.anKhoa(e.message));
+            if (e.hetLuot || e.saiKhoa) { dungNguon = true; break; }   // nguồn này hết lượt / sai khoá → sang nguồn kế
+            continue;
+          }
+          if (ganDay && ganDay.size) {
+            for (const c of kq) if (ganDay.has(c.id) && !(daDung && daDung.has(c.id)) && doKhop(c, x.tuKhoa[k]).dat) trungGan.set(c.id, ganDay.get(c.id));
+          }
+          const xep = xepUngVien(kq, { giay: x.giay, tranh, rong: this.caiDat.rong, daDung: chan });
+          xep.forEach((c, thu) => {
+            const kh = doKhop(c, x.tuKhoa[k]);
+            if (!kh.dat) { lac++; return; }
+            const cu = gom.get(c.id);
+            if (!cu) gom.set(c.id, { c, diem: kh.diem, cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
+          });
         }
-        const xep = xepUngVien(kq, { giay: x.giay, tranh, rong: this.caiDat.rong, daDung });
-        xep.forEach((c, thu) => {
-          const kh = doKhop(c, x.tuKhoa[k]);
-          if (!kh.dat) { lac++; return; }
-          const cu = gom.get(c.id);
-          if (!cu) gom.set(c.id, { c, diem: kh.diem, cum: k, thu });   // cụm đầu tiên khớp clip này là cụm tính điểm
-        });
+        if (dungNguon) break;
       }
+      if (gop && n !== nguon[nguon.length - 1]) continue;
       // Cụm đứng trước (cụ thể nhất) trước; cùng cụm thì khớp nhiều từ hơn trước; rồi độ dài / cỡ / thứ tự trang.
       const ds = [...gom.values()].sort((a, b) => a.cum - b.cum || b.diem - a.diem || a.thu - b.thu).map((v) => v.c);
-      if (ds.length) return { ds, loi };
+      if (ds.length) return { ds: xepDaDang(ds, this.clipLanCan(d, x)), loi, trungGan: trungGan.size };
+    }
+    if (trungGan.size) {
+      const vd = [...trungGan.values()][0];
+      loi.push(`${trungGan.size} clip khớp từ khoá nhưng đã dùng ở ${trungGan.size > 1 ? `${new Set([...trungGan.values()].map((t) => t.ten)).size} dự án gần đây, vd ` : ''}${QuanLyFootage.chuTrung(vd)} — thêm cụm từ khoá khác cho cảnh này`);
     }
     if (lac) loi.push(`${lac} clip tìm được không khớp từ khoá (chỉ trùng chữ phụ) — đã bỏ`);
-    return { ds: [], loi };
+    return { ds: [], loi, trungGan: trungGan.size };
+  }
+
+  /** 1.8.1: clip đã dùng ở các cảnh khác của danh sách, đánh dấu cảnh lân cận (trong 3 cảnh footage liền trước / sau). */
+  clipLanCan(d, x) {
+    if (!d || !x) return [];
+    const i = d.canh.findIndex((y) => y.so === x.so);
+    return d.canh.map((y, j) => ({ y, j })).filter(({ y }) => y.so !== x.so && y.clip && y.trangThai === 'xong')
+      .map(({ y, j }) => ({ clip: y.clip, gan: i >= 0 && Math.abs(j - i) <= 3 }));
   }
 
   daDungTru(d, x) { return new Set(d.canh.filter((y) => y !== x && y.clip && y.trangThai !== 'bo').map((y) => y.clip.id)); }
@@ -509,7 +667,8 @@ class QuanLyFootage {
     const tep = path.join(d.thuMuc, tenFootage(this.caiDat.mauTen, x));
     x.trangThai = 'tai'; this.luu(d);
     const byte = await this.o.taiVe(c.tep.url, tep);
-    x.clip = { id: c.id, nguon: c.nguon, trang: c.trang, tacGia: c.tacGia, tacGiaUrl: c.tacGiaUrl, anh: c.anh, giay: c.giay, w: c.tep.w, h: c.tep.h, byte, url: c.tep.url };
+    x.clip = { id: c.id, nguon: c.nguon, trang: c.trang, tacGia: c.tacGia, tacGiaUrl: c.tacGiaUrl, anh: c.anh, giay: c.giay, w: c.tep.w, h: c.tep.h, byte, url: c.tep.url,
+      chu: String(c.chu || '').slice(0, 240) };
     x.tepRa = tep; x.trangThai = 'xong'; x.loi = '';
     this.ghiNguon(d);
     this.luu(d);
@@ -556,7 +715,8 @@ class QuanLyFootage {
     }
     if (mat || chep) this.log('warning', `🎞 ${mat ? `${mat} cảnh "Đã có" nhưng file không còn trong ${d.thuMuc} → tải lại` : ''}${mat && chep ? ' · ' : ''}${chep ? `${chep} cảnh chép từ thư mục lưu cũ` : ''}`);
     const lam = d.canh.filter((x) => x.trangThai === 'cho' || x.trangThai === 'loi' || x.trangThai === 'tim' || x.trangThai === 'tai');
-    this.log('info', `🎞 Bắt đầu tải footage "${d.ten}": ${lam.length} cảnh → ${d.thuMuc}`);
+    const ganDay = this.clipDuAnGan(d);
+    this.log('info', `🎞 Bắt đầu tải footage "${d.ten}": ${lam.length} cảnh → ${d.thuMuc}${ganDay.size ? ` · tránh ${ganDay.size} clip đã dùng ở ${this.caiDat.cachDuAn} dự án gần nhất` : ''}`);
     try {
       for (const x of lam) {
         if (this.dung) break;
@@ -575,8 +735,9 @@ class QuanLyFootage {
         delete x.matFile;
         x.trangThai = 'tim'; x.loi = ''; this.luu(d);
         try {
-          const { ds, loi } = await this.timUngVien(x, this.daDungTru(d, x));
+          const { ds, loi, trungGan } = await this.timUngVien(x, this.daDungTru(d, x), ganDay, d);
           if (this.dung) { x.trangThai = 'cho'; break; }
+          if (!ds.length && trungGan) throw new Error(`không còn clip mới: ${loi.find((l) => /đã dùng ở/.test(l))}`);
           if (!ds.length) throw new Error(`không có clip khớp từ khoá (ngang, ≥ ${Math.round(x.giay * 0.8)} giây${x.tranh.length ? `, không có: ${x.tranh.join(', ')}` : ''}${this.caiDat.boHienDai ? ', không đồ vật hiện đại' : ''})${loi.length ? ` — ${loi[loi.length - 1]}` : ''} — sửa từ khoá hoặc để cảnh dùng ảnh AI`);
           x.ungVien = ds.slice(0, GIU_UNG_VIEN); x.viTri = 0;   // giữ ít ứng viên cho du-lieu.json gọn
           await this.taiClip(d, x);
@@ -609,13 +770,14 @@ class QuanLyFootage {
     try {
       const daDung = this.daDungTru(d, x);
       if (x.clip) daDung.add(x.clip.id);
-      let ds = (x.ungVien || []).slice(x.viTri + 1).filter((c) => !daDung.has(c.id));
+      const ganDay = this.clipDuAnGan(d);
+      let ds = (x.ungVien || []).slice(x.viTri + 1).filter((c) => !daDung.has(c.id) && !ganDay.has(c.id));
       if (!ds.length) {
         for (const c of x.ungVien || []) daDung.add(c.id);
-        ds = (await this.timUngVien(x, daDung)).ds;
+        ds = (await this.timUngVien(x, daDung, this.clipDuAnGan(d), d)).ds;
         // Tìm lại có thể trả clip đã thấy (bộ nhớ 24 giờ) → lấy thêm trang sau không có; báo hết lựa chọn.
       }
-      if (!ds.length) { x.loi = 'Hết clip khác cho từ khoá này — sửa từ khoá trong file rồi mở lại'; this.luu(d); return { ok: false, loi: x.loi }; }
+      if (!ds.length) { x.loi = `Hết clip khác cho từ khoá này${ganDay.size ? ` (đã tránh clip của ${this.caiDat.cachDuAn} dự án gần nhất)` : ''} — sửa từ khoá trong file rồi mở lại`; this.luu(d); return { ok: false, loi: x.loi }; }
       const truoc = (x.ungVien || []).slice(0, x.viTri + 1);
       x.ungVien = [...truoc, ...ds.slice(0, GIU_UNG_VIEN)];
       x.viTri = truoc.length;
@@ -717,7 +879,7 @@ class QuanLyFootage {
     return {
       bat: t.bat, trang: t.trang, tenTrang: (TRANG_TAY[t.trang] || {}).ten || t.trang, xong: t.xong,
       so: x ? x.so : null, canh: x ? x.canh : '', tuKhoa: x ? x.tuKhoa[t.k] || '' : '', k: t.k, soTuKhoa: x ? x.tuKhoa.length : 0,
-      url: x ? this.tayUrl(x) : '', boQua: [...t.boQua],
+      url: x ? this.tayUrl(x) : '', boQua: [...t.boQua], trung: t.trung || '', xemTrung: t.xemTrung || '',
       con: d ? d.canh.filter((y) => y.trangThai === 'cho' || y.trangThai === 'loi').length : 0,
       dangTai: t.dangTai && { so: t.dangTai.so, canh: t.dangTai.canh, ten: t.dangTai.tenGoc, nhan: t.dangTai.nhan || 0, tong: t.dangTai.tong || 0 }
     };
@@ -733,6 +895,7 @@ class QuanLyFootage {
       this.bao();
       return { ok: true, het: true };
     }
+    t.trung = ''; t.xemTrung = '';
     const tieuDe = `Tải tay · cảnh ${x.canh} · ${x.tuKhoa[t.k]} — chọn clip rồi bấm Download, app tự lưu thành ${tenFootage(this.caiDat.mauTen, x)}`;
     if (this.o.tay) this.o.tay.mo(t.trang, this.tayUrl(x), tieuDe);
     this.bao();
@@ -800,10 +963,23 @@ class QuanLyFootage {
   }
 
   /**
+   * 1.8.1: cửa sổ tải tay vừa chuyển trang (bạn mở trang của một clip). Clip đó đã dùng ở cảnh khác / dự án gần đây
+   * → trả { trung } để main ghi cảnh báo lên tiêu đề cửa sổ, giao diện cũng hiện. App không đọc / sửa nội dung trang.
+   */
+  tayXemTrang(url) {
+    const t = this.tay, d = this.ds;
+    if (!t.bat || !d) return { trung: '' };
+    const x = t.so != null && d.canh.find((y) => y.so === t.so);
+    const chu = this.chuTrungClip(d, x, idTuTrang(url));
+    if (chu !== (t.xemTrung || '')) { t.xemTrung = chu; this.bao(); }
+    return { trung: chu };
+  }
+
+  /**
    * Bạn vừa bấm Download trong cửa sổ tải tay. Trả { tepTam, tep, so } để main đặt nơi lưu; { loi } để huỷ file đó;
    * null = không ở chế độ tải tay (để Electron tự hỏi nơi lưu).
    */
-  tayNhanTai(tenGoc) {
+  tayNhanTai(tenGoc, urlTai, trangUrl) {
     const d = this.ds, t = this.tay;
     if (!t.bat || !d) return null;
     const x = t.so != null && d.canh.find((y) => y.so === t.so);
@@ -811,8 +987,17 @@ class QuanLyFootage {
     if (t.dangTai) return { loi: `Đang tải clip cho cảnh ${t.dangTai.canh} — chờ tải xong rồi bấm Download cho cảnh kế` };
     const duoi = ((String(tenGoc || '').match(DUOI_VIDEO) || [])[0] || '').toLowerCase();
     if (!duoi) return { loi: `File "${tenGoc}" không phải video (.mp4 / .mov / .webm) — chọn bản tải video của clip` };
+    // 1.8.1: clip đã dùng ở cảnh khác hoặc ở dự án gần đây (theo trang clip / địa chỉ tải) → huỷ, chọn clip khác.
+    const id = idTuTrang(trangUrl) || idTuTai(urlTai, tenGoc, t.trang);
+    const trung = this.chuTrungClip(d, x, id);
+    if (trung) {
+      t.trung = `Clip vừa tải đã dùng ở ${trung} — app đã huỷ, chọn clip khác cho cảnh ${x.canh}`;
+      this.bao();
+      return { loi: `Cảnh ${x.canh}: ${t.trung.replace(` cho cảnh ${x.canh}`, '')}` };
+    }
+    t.trung = '';
     const tep = path.join(d.thuMuc, tenFootage(this.caiDat.mauTen, x).replace(/\.mp4$/i, duoi));
-    t.dangTai = { so: x.so, canh: x.canh, tenGoc: String(tenGoc || ''), tep, tepTam: `${tep}.part`, nhan: 0, tong: 0 };
+    t.dangTai = { so: x.so, canh: x.canh, id, tenGoc: String(tenGoc || ''), tep, tepTam: `${tep}.part`, nhan: 0, tong: 0 };
     x.trangThai = 'tai'; x.loi = '';
     this.luu(d);
     this.log('info', `🖐 Cảnh ${x.canh}: đang tải "${tenGoc}" → ${path.basename(tep)}`);
@@ -852,7 +1037,7 @@ class QuanLyFootage {
     }
     fs.renameSync(g.tepTam, g.tep);
     const nguon = TRANG_TAY[t.trang] ? t.trang : 'pexels';
-    x.clip = { id: `tay-${Date.now()}`, nguon, tay: true, trang: /^https?:/.test(trangUrl || '') ? trangUrl : '', tacGia: '', anh: '', giay: 0, w: 0, h: 0, byte, tenGoc: g.tenGoc };
+    x.clip = { id: g.id || `tay-${Date.now()}`, nguon, tay: true, trang: /^https?:/.test(trangUrl || '') ? trangUrl : '', tacGia: '', anh: '', giay: 0, w: 0, h: 0, byte, tenGoc: g.tenGoc };
     Object.assign(x, { tepRa: g.tep, trangThai: 'xong', loi: '', coSan: false, ungVien: null, viTri: -1 });
     delete x.matFile;
     t.xong++;
@@ -871,4 +1056,4 @@ class QuanLyFootage {
   }
 }
 
-module.exports = { QuanLyFootage, TRANG_TAY, urlTimTay, slugTim, doKhop, tachTu, cauTim, TU_HIEN_DAI, docHang, docFileFootage, chuanPexels, chuanPixabay, xepUngVien, chonTep, coChuTranh, tenFootage, chuoiSo, tenDanhSach, FOOTAGE_MAC_DINH };
+module.exports = { QuanLyFootage, idTuTrang, idTuTai, xepDaDang, TRANG_TAY, urlTimTay, slugTim, doKhop, tachTu, cauTim, TU_HIEN_DAI, docHang, docFileFootage, chuanPexels, chuanPixabay, xepUngVien, chonTep, coChuTranh, tenFootage, chuoiSo, tenDanhSach, FOOTAGE_MAC_DINH };
