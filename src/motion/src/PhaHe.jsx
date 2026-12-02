@@ -28,7 +28,7 @@ function xep(nut) {
 }
 
 export const PhaHe = (p) => {
-  const san = usePhong();
+  const san = usePhong(p);
   const {t, L, w, h, k} = useGio();
   const mau = mauNhan(p);
   const nut = p.nut || [];

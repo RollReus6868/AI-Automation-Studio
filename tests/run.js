@@ -4879,6 +4879,55 @@ console.log('\n── 1.7.0 Motion graphic theo cảnh (Remotion) ────�
     assert.deepStrictEqual(ph.props.nut.map((n) => `${n.ten}<${n.cha || ''}${n.nhan ? '*' : ''}`), ['Abraham<', 'Isaac<n0', 'Ismael<n0', 'Jacob<n1*']);
   });
 
+  test('motion 1.8.2: giao diện theo video — tên chuẩn, bí danh, sheet GIAO DIEN, lỗi có lý do', () => {
+    assert.deepStrictEqual(Object.keys(M.GIAO_DIEN), ['co-dien', 'dien-anh', 'bao-chi', 'hien-dai', 'ho-so', 'su-thi']);
+    for (const [v, ra] of [['Hồ sơ', 'ho-so'], ['CINEMATIC', 'dien-anh'], ['bao_chi', 'bao-chi'], ['epic', 'su-thi'], ['', ''], ['neon', '']]) {
+      assert.strictEqual(M.chuanGiaoDien(v), ra, v);
+    }
+    const r = M.docFileMotion(path.join(__dirname, 'fixture-motion-gd.xlsx'));
+    assert.deepStrictEqual(r.giaoDien, { bo: 'ho-so', mau: '#C8372D' });
+    assert.strictEqual(r.ds.length, 5, 'sheet MOTION vẫn đọc đúng');
+    assert.deepStrictEqual(M.docFileMotion(path.join(__dirname, 'fixture-motion.xlsx')).giaoDien, {}, 'không có sheet → Cổ điển');
+    const sai = M.docGiaoDien([['khoa', 'gia_tri'], ['bo', 'neon'], ['mau_nhan', 'vang'], ['ghi chu', 'x']]);
+    assert.deepStrictEqual(sai.giaoDien, {});
+    assert.ok(sai.loi.length === 2 && /neon/.test(sai.loi[0]) && /co-dien/.test(sai.loi[0]) && /hex/.test(sai.loi[1]), sai.loi.join(' | '));
+  });
+
+  test('motion 1.8.2: file chọn giao diện + màu; chọn tay trong app thắng giao diện, màu của file giữ', () => {
+    const goc = duAnMau();
+    fs.copyFileSync(path.join(__dirname, 'fixture-motion-gd.xlsx'), path.join(goc, 'Naaman_motion.xlsx'));
+    const ql = new M.QuanLyMotion({ store: giaStore(), taoTienTrinh: veGia({ ghi: [] }) });
+    assert.ok(ql.napTep(path.join(goc, 'Naaman_motion.xlsx')).ok);
+    const c9 = ql.ds.canh.find((x) => x.so === 9);
+    let v = ql.viecCho(c9).props;
+    assert.ok(v.giaoDien === 'ho-so' && v.mau === '#C8372D', JSON.stringify(v));
+    assert.strictEqual(ql.datCaiDat({ giaoDien: 'Sử thi' }).caiDat.giaoDien, 'su-thi');
+    v = ql.viecCho(c9).props;
+    assert.ok(v.giaoDien === 'su-thi' && v.mau === '#C8372D');
+    ql.datCaiDat({ giaoDien: '' });
+    assert.strictEqual(ql.viecCho(c9).props.giaoDien, 'ho-so');
+    assert.ok(ql.trangThai().giaoDien['dien-anh'] === 'Điện ảnh');
+    // file không có sheet → Cổ điển + màu trong app
+    fs.copyFileSync(path.join(__dirname, 'fixture-motion.xlsx'), path.join(goc, 'Naaman_motion.xlsx'));
+    ql.napTep(path.join(goc, 'Naaman_motion.xlsx'));
+    v = ql.viecCho(ql.ds.canh.find((x) => x.so === 9)).props;
+    assert.ok(v.giaoDien === 'co-dien' && v.mau === '#C9A45C', JSON.stringify(v));
+  });
+
+  test('motion 1.8.2: mẫu Remotion đọc giao diện — phông dự phòng, màu chữ là biến, đủ file phông', () => {
+    const chung = fs.readFileSync(path.join(__dirname, '..', 'src', 'motion', 'src', 'chung.jsx'), 'utf8');
+    for (const ten of Object.keys(M.GIAO_DIEN)) assert.ok(chung.includes(`'${ten}': {`), ten);
+    const tep = [...chung.matchAll(/'([A-Za-z]+-[A-Za-z]+\.ttf)'/g)].map((x) => x[1]);
+    assert.ok(tep.length >= 20);
+    for (const f of new Set(tep)) assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', 'motion', 'public', 'fonts', f)), 'thiếu phông ' + f);
+    assert.ok(/SERIF = '"AS Serif", "AS SerifFB", serif'/.test(chung) && /var\(--as-trang/.test(chung));
+    for (const m of ['BanDo', 'CauKinh', 'DongThoiGian', 'PhaHe', 'SoSanh']) {
+      const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'motion', 'src', m + '.jsx'), 'utf8');
+      assert.ok(src.includes('usePhong(p)'), m + ' truyền props cho usePhong');
+      assert.ok(!/fill=\{TRANG\}|fill=\{KEM\}/.test(src), m + ': màu là biến CSS → dùng style, không dùng thuộc tính fill');
+    }
+  });
+
   test('motion: nội dung sai từng mẫu báo lý do rõ, không làm hỏng dòng khác', () => {
     const doc = (mau, nd, phu = '') => M.docHangMotion([['scene', 'mau', 'noi_dung', 'phu'], [1, mau, nd, phu]]);
     assert.ok(/ít nhất 2 mốc/.test(doc('DONG_THOI_GIAN', '1000 | A').loi[0]));

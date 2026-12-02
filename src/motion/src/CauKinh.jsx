@@ -7,7 +7,7 @@ import {Nen, usePhong, useGio, ngatDong, mauNhan, tien, khungDung, SERIF, SANS, 
 const RTL = /[֐-׿]/;
 
 export const CauKinh = (p) => {
-  const san = usePhong();
+  const san = usePhong(p);
   const {t, L, w, h, k} = useGio();
   const mau = mauNhan(p);
   const cau = String(p.cau || '').trim();

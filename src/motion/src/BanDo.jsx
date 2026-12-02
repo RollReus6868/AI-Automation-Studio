@@ -68,7 +68,7 @@ function xepNhan(pts, ten, font, fs, w, h) {
 }
 
 export const BanDo = (p) => {
-  const san = usePhong();
+  const san = usePhong(p);
   const {t, L, w, h, k} = useGio();
   const mau = mauNhan(p);
   const diem = (p.diem || []).filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lon));
@@ -178,7 +178,7 @@ export const BanDo = (p) => {
               </g>
             );
           })}
-          {tuyen && dau && u > 0 && u < 1 ? <circle cx={dau[0]} cy={dau[1]} r={9 * k} fill={TRANG} stroke={mau} strokeWidth={3 * k} /> : null}
+          {tuyen && dau && u > 0 && u < 1 ? <circle cx={dau[0]} cy={dau[1]} r={9 * k} style={{fill: TRANG}} stroke={mau} strokeWidth={3 * k} /> : null}
         </svg>
         {nhan.map((n, i) => {
           if (!n) return null;
