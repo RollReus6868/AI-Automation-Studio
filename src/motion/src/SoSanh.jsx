@@ -5,7 +5,7 @@ import {AbsoluteFill} from 'remotion';
 import {Nen, TieuDe, usePhong, useGio, ngatDong, mauNhan, tien, khungDung, SERIF, SANS, TRANG, KEM, rgba} from './chung.jsx';
 
 export const SoSanh = (p) => {
-  const san = usePhong();
+  const san = usePhong(p);
   const {t, L, w, h, k} = useGio();
   const mau = mauNhan(p);
   const trai = p.trai || {dong: []}, phai = p.phai || {dong: []};

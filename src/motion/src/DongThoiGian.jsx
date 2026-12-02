@@ -5,7 +5,7 @@ import {AbsoluteFill, interpolate} from 'remotion';
 import {Nen, TieuDe, usePhong, useGio, ngatDong, mauNhan, tien, khungDung, SERIF, SANS, TRANG, KEM, rgba} from './chung.jsx';
 
 export const DongThoiGian = (p) => {
-  const san = usePhong();
+  const san = usePhong(p);
   const {t, L, w, h, k} = useGio();
   const mau = mauNhan(p);
   const ds = (p.suKien || []).filter((x) => x && (x.nam || x.ten));

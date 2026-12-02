@@ -2379,6 +2379,7 @@
     $('#mtFps').value = String(c.fps);
     $('#mtDuoi').value = String(c.duoi);
     $('#mtMau').value = c.mau;
+    $('#mtGiaoDien').value = c.giaoDien || '';
     $('#mtThay').checked = c.thayVideoCu !== false;
     veMotion();
   }
@@ -2387,6 +2388,10 @@
     if (!m) return;
     const d = m.ds;
     $('#mtTenDs').textContent = d ? ` — ${d.ten} (${d.canh.length} cảnh)` : '';
+    const gdf = d && d.giaoDien && d.giaoDien.bo;
+    $('#mtGiaoDienGhi').textContent = gdf
+      ? `File chọn: ${(m.giaoDien || {})[gdf] || gdf}${d.giaoDien.mau ? ' · màu nhấn ' + d.giaoDien.mau : ''}${m.caiDat.giaoDien ? ' — đang dùng giao diện chọn ở đây' : ''}.`
+      : 'Phông, màu chữ, cách làm nền ảnh — mỗi video một kiểu, trùng tên với bộ giao diện đồ họa chữ của CapCut Draft Studio.';
     if (document.activeElement !== $('#mtGoc')) $('#mtGoc').value = d ? d.goc : '';
     if (document.activeElement !== $('#mtThuMuc')) $('#mtThuMuc').value = d ? (d.thuMucVideo || `${d.goc}${d.goc.includes('\\') ? '\\' : '/'}Videos`) : '';
     for (const id of ['#mtChonGoc', '#mtMoGoc', '#mtChonThuMuc', '#mtMoThuMuc', '#mtThuMucMacDinh', '#mtXoaDs', '#mtQuet']) $(id).disabled = !d || (!!m.dangChay && id !== '#mtMoGoc' && id !== '#mtMoThuMuc');
@@ -2434,7 +2439,7 @@
   }
   function ganMotion() {
     $('#mtLuu').onclick = async () => {
-      const r = await api.call('motionDatCaiDat', { rong: +$('#mtRong').value, fps: +$('#mtFps').value, duoi: +$('#mtDuoi').value, mau: $('#mtMau').value, thayVideoCu: $('#mtThay').checked });
+      const r = await api.call('motionDatCaiDat', { rong: +$('#mtRong').value, fps: +$('#mtFps').value, duoi: +$('#mtDuoi').value, mau: $('#mtMau').value, giaoDien: $('#mtGiaoDien').value, thayVideoCu: $('#mtThay').checked });
       if (r && r.ok) { S.motion.caiDat = r.caiDat; napMotion(); toast('Đã lưu cài đặt motion'); } else toast(`Lưu lỗi: ${(r && r.loi) || '?'}`, true);
     };
     $('#mtMoFile').onclick = async () => {

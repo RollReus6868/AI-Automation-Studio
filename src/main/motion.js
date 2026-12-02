@@ -26,7 +26,28 @@ const MAU = {
   PHA_HE: { comp: 'PhaHe', ten: 'Cây phả hệ', giay: 12, bd: ['pha_he', 'phả hệ', 'cây phả hệ', 'tree', 'family_tree', 'family tree', 'genealogia', 'genealogía', 'arbol'] },
   SO_SANH: { comp: 'SoSanh', ten: 'So sánh', giay: 12, bd: ['so_sanh', 'so sánh', 'compare', 'comparison', 'vs', 'comparacion', 'comparación'] }
 };
-const MOTION_MAC_DINH = { fps: 30, rong: 1920, mau: '#C9A45C', duoi: 1.0, thayVideoCu: true, trinhDuyet: '' };
+const MOTION_MAC_DINH = { fps: 30, rong: 1920, mau: '#C9A45C', duoi: 1.0, thayVideoCu: true, trinhDuyet: '', giaoDien: '' };
+// 1.8.2: giao diện theo video — cùng tên với bộ giao diện đồ họa chữ của CapCut Draft Studio 0.8.0.
+// giaoDien '' trong cài đặt = theo sheet GIAO DIEN của file motion (không có thì Cổ điển).
+const GIAO_DIEN = {
+  'co-dien': 'Cổ điển', 'dien-anh': 'Điện ảnh', 'bao-chi': 'Báo chí',
+  'hien-dai': 'Hiện đại', 'ho-so': 'Hồ sơ', 'su-thi': 'Sử thi'
+};
+const GD_BI_DANH = {
+  classic: 'co-dien', 'cổ điển': 'co-dien', 'co dien': 'co-dien', 'mặc định': 'co-dien', 'mac dinh': 'co-dien',
+  cinematic: 'dien-anh', 'điện ảnh': 'dien-anh', 'dien anh': 'dien-anh',
+  editorial: 'bao-chi', news: 'bao-chi', 'báo chí': 'bao-chi', 'bao chi': 'bao-chi',
+  modern: 'hien-dai', minimal: 'hien-dai', 'hiện đại': 'hien-dai', 'hien dai': 'hien-dai',
+  dossier: 'ho-so', archive: 'ho-so', 'hồ sơ': 'ho-so', 'ho so': 'ho-so',
+  epic: 'su-thi', 'sử thi': 'su-thi', 'su thi': 'su-thi'
+};
+/** Tên chuẩn của giao diện, '' nếu không nhận ra. */
+function chuanGiaoDien(v) {
+  const t = String(v || '').normalize('NFC').trim().toLowerCase().replace(/_/g, '-');
+  if (GIAO_DIEN[t]) return t;
+  return GD_BI_DANH[t] || GD_BI_DANH[t.replace(/-/g, ' ')] || '';
+}
+const chuanHex = (v) => { const t = String(v || '').trim().replace(/^#/, ''); return /^[0-9a-f]{6}$/i.test(t) ? '#' + t.toUpperCase() : ''; };
 const DUOI_ANH = /\.(png|jpe?g|webp)$/i;
 const DUOI_AM = /\.(mp3|wav|m4a|aac)$/i;
 const DUOI_VIDEO = /\.(mp4|mov|m4v|webm|mkv)$/i;
@@ -159,10 +180,34 @@ function docHangMotion(hang) {
   return { ds, loi };
 }
 
+/** Sheet GIAO DIEN (khoá | giá trị): bo, mau_nhan → { giaoDien: {bo, mau}, loi }. */
+function docGiaoDien(hang) {
+  const gd = {};
+  const loi = [];
+  (hang || []).forEach((r, i) => {
+    const k = chuanTen(r && r[0]).replace(/_/g, ' ');
+    const v = String((r && r[1]) || '').trim();
+    if (!k || !v) return;
+    if (['bo', 'bộ', 'bo giao dien', 'bộ giao diện', 'giao dien', 'giao diện', 'pack', 'style', 'theme'].includes(k)) {
+      const b = chuanGiaoDien(v);
+      if (b) gd.bo = b; else loi.push(`Sheet GIAO DIEN dòng ${i + 1}: giao diện "${v}" không có (${Object.keys(GIAO_DIEN).join(', ')})`);
+    } else if (['mau nhan', 'màu nhấn', 'accent', 'mau'].includes(k)) {
+      const h = chuanHex(v);
+      if (h) gd.mau = h; else loi.push(`Sheet GIAO DIEN dòng ${i + 1}: màu "${v}" phải là mã hex 6 ký tự, vd #C9A45C`);
+    }
+  });
+  return { giaoDien: gd, loi };
+}
+
 function docFileMotion(tep) {
   const buf = fs.readFileSync(tep);
-  const hang = /\.csv$/i.test(tep) ? docCsv(buf.toString('utf8')) : docXlsx(buf, { sheet: 'MOTION' }).hang;
-  return docHangMotion(hang);
+  if (/\.csv$/i.test(tep)) return { ...docHangMotion(docCsv(buf.toString('utf8'))), giaoDien: {} };
+  const chinh = docXlsx(buf, { sheet: 'MOTION' });
+  const r = docHangMotion(chinh.hang);
+  const ten = (chinh.dsSheet || []).find((t) => ['giao dien', 'giao diện', 'giaodien', 'giao_dien', 'style', 'theme'].includes(t.normalize('NFC').trim().toLowerCase()));
+  if (!ten) return { ...r, giaoDien: {} };
+  const g = docGiaoDien(docXlsx(buf, { sheet: ten }).hang);
+  return { ds: r.ds, loi: r.loi.concat(g.loi), giaoDien: g.giaoDien };
 }
 const tenDanhSach = (tep) => path.basename(String(tep || ''), path.extname(String(tep || ''))).replace(/[ _-]*motion$/i, '') || 'Motion';
 
@@ -344,23 +389,30 @@ class QuanLyMotion {
     c.duoi = Math.max(0, Math.min(5, parseFloat(c.duoi) || 0));
     c.thayVideoCu = c.thayVideoCu !== false;
     c.trinhDuyet = String(c.trinhDuyet || '').trim();
+    c.giaoDien = chuanGiaoDien(c.giaoDien);
     this.store.set({ motion: c });
     this.bao();
     return { ok: true, caiDat: this.caiDat };
   }
   get ds() { return this.store.data.motionDs || null; }
+  /** Giao diện + màu nhấn thực dùng: chọn tay trong app thắng file; màu nhấn của file thắng màu trong app. */
+  giaoDienDung() {
+    const c = this.caiDat;
+    const f = (this.ds && this.ds.giaoDien) || {};
+    return { giaoDien: c.giaoDien || f.bo || 'co-dien', mau: f.mau || c.mau };
+  }
   luu(ds) { this.store.set({ motionDs: ds || this.ds }); this.bao(); }
 
   trangThai() {
     const d = this.ds;
     return { caiDat: this.caiDat, dangChay: this.dangChay, trinhDuyet: this.trinhDuyet, taiTrinhDuyet: this.taiTrinhDuyet,
-      mau: Object.fromEntries(Object.entries(MAU).map(([k, v]) => [k, v.ten])), ds: d };
+      mau: Object.fromEntries(Object.entries(MAU).map(([k, v]) => [k, v.ten])), giaoDien: GIAO_DIEN, ds: d };
   }
 
   /** Mở file: thư mục gốc = thư mục chứa file nếu trong đó có Audio / images / Videos, không thì thư mục của dự án. */
   napTep(tep, duAnId) {
     if (this.dangChay) return { ok: false, loi: 'Đang tạo video — bấm Dừng trước khi mở file khác' };
-    const { ds, loi } = docFileMotion(tep);
+    const { ds, loi, giaoDien } = docFileMotion(tep);
     if (!ds.length) return { ok: false, loi: loi.join(' · ') || 'Không có dòng cảnh nào' };
     const ten = tenDanhSach(tep);
     const luu = { ...(this.store.data.motionLuu || {}) };
@@ -379,11 +431,13 @@ class QuanLyMotion {
       }
     }
     const moi = { tep, ten, goc, thuMucVideo: (cu && cu.thuMucVideo) || '', napLuc: Date.now(), loiDoc: loi, duAn: duAnId || '',
+      giaoDien: giaoDien || {},
       canh: ds.map((x) => ({ ...x, trangThai: 'cho', loi: '', tepRa: '', tienDo: 0, anh: '', amThanh: '', thoiLuong: 0 })) };
     if (cu) {
       for (const x of moi.canh) {
         const y = cu.canh.find((z) => z.so === x.so);
-        if (y && y.tepRa && (y.trangThai === 'xong' || y.trangThai === 'bo') && JSON.stringify(y.props) === JSON.stringify(x.props) && y.mau === x.mau) {
+        if (y && y.tepRa && (y.trangThai === 'xong' || y.trangThai === 'bo') && JSON.stringify(y.props) === JSON.stringify(x.props) && y.mau === x.mau
+            && JSON.stringify(cu.giaoDien || {}) === JSON.stringify(moi.giaoDien)) {
           Object.assign(x, { trangThai: y.trangThai, tepRa: y.tepRa, xongLuc: y.xongLuc, dauRa: y.dauRa });
         }
       }
@@ -462,7 +516,7 @@ class QuanLyMotion {
     const h = Math.round((c.rong * 9) / 16 / 2) * 2;
     const frames = Math.ceil(this.giayCho(x, c) * c.fps);
     return { so: x.so, comp: MAU[x.mau].comp, anh: x.anh || '', out: path.join(this.thuMucRa(), `${x.canh}.motion-tam.mp4`),
-      props: { ...x.props, width: c.rong, height: h, fps: c.fps, frames, mau: c.mau } };
+      props: { ...x.props, width: c.rong, height: h, fps: c.fps, frames, ...this.giaoDienDung() } };
   }
 
   chuyenBo(tep) {
@@ -595,5 +649,5 @@ class QuanLyMotion {
   }
 }
 
-module.exports = { QuanLyMotion, MAU, MOTION_MAC_DINH, docHangMotion, docFileMotion, propsMau, chuanMau, thoiLuongAmThanh, fileTheoSo,
+module.exports = { QuanLyMotion, MAU, MOTION_MAC_DINH, GIAO_DIEN, chuanGiaoDien, docGiaoDien, docHangMotion, docFileMotion, propsMau, chuanMau, thoiLuongAmThanh, fileTheoSo,
   timThuMucCon, soTuTen, laGocDuAn, dauNguonMotion, taoTienTrinhCon, tenDanhSach };

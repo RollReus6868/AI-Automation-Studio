@@ -1,4 +1,11 @@
-# AI Automation Studio 1.8.1
+# AI Automation Studio 1.8.2
+
+- **Video motion mỗi video một giao diện.** 6 giao diện: Cổ điển (như cũ), Điện ảnh, Báo chí, Hiện đại, Hồ sơ, Sử thi — mỗi giao diện đổi phông chữ, màu chữ và cách làm nền ảnh của cảnh (độ tối, độ mờ, lớp màu nhấn, ánh sepia). Tên trùng với bộ giao diện đồ họa chữ của CapCut Draft Studio 0.8.0, nên một video dùng một kiểu cho cả hai.
+- File motion chọn giao diện bằng sheet **GIAO DIEN** (`bo` = co-dien / dien-anh / bao-chi / hien-dai / ho-so / su-thi, `mau_nhan` = mã hex màu nhấn). Skill chia cảnh tự ghi sheet này theo kịch bản.
+- Mục Motion → Cài đặt video có ô **Giao diện**: mặc định "Theo file motion"; chọn một giao diện thì giao diện đó thắng file (màu nhấn vẫn theo file nếu file có).
+- File không có sheet GIAO DIEN vẽ y như bản cũ. Chữ mà phông của giao diện không có (vd chữ Hy Lạp) tự lấy phông Cổ điển.
+
+## Bản 1.8.1
 
 - **Footage không lặp lại giữa các video.** Clip đã dùng ở **7 dự án gần nhất** bị bỏ khi tìm (Tải footage, Đổi clip, Tìm lại); qua 7 dự án mới thì clip được dùng lại. Đổi số dự án ở mục Footage → thẻ Khoá API → ô **Không dùng lại clip của các dự án gần đây** (0 = cho dùng lại ngay) → **Lưu**. Dòng dưới ô ghi đang tránh bao nhiêu clip.
 - Mỗi thư mục lưu (thư mục `Videos` của một video) tính là một dự án: hai file footage cùng lưu vào một thư mục (vd bản sửa của cùng video) không chặn nhau. App nhớ cả clip đã tải từ trước bản này (các danh sách app đã mở).
