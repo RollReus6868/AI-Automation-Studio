@@ -231,15 +231,56 @@
     if ($('[data-testid="chat-image-not-found"]', khung)) return false;
     return !!nutMoAnh(khung);
   }
+  // 1.8.3 — VIDEO. Nhật ký người dùng 11/12/2026: video Muse đã xong (bấm "Hiện tab" là thấy ngay) mà luồng chạy ẩn cứ báo
+  // "Muse vẫn đang tạo": Muse giờ hiện video dạng ảnh thu nhỏ có nhãn thời lượng ("0:10"), thẻ <video> chỉ có nguồn khi
+  // trang được hiện thật. → (1) nhận video ở MỌI tin của Muse (không chỉ khung data-testid cũ), nguồn đọc cả src / <source>
+  // / data-src; (2) khung video chưa có nguồn = "đã có video, chưa nạp" (luong.js hiện tạm trang cho Muse nạp, không phải
+  // "đang tạo"); (3) napVideo() cuộn tới + gọi load() cho thẻ video chưa nạp.
+  const KHUNG_VIDEO = '[data-testid="hatch-chat-attachment-presentation-video"]';
+  /** Video nền của avatar Muse (luôn có trên trang, không phải kết quả). */
+  const laVideoAvatar = (v) => v.getAttribute('data-hatch-media-owner') === 'avatar-layer' || !!v.closest('[data-hatch-media-owner="avatar-layer"]');
+  const nguonVideo = (v) => v.currentSrc || v.getAttribute('src') || (($('source[src]', v) || {}).src) || v.getAttribute('data-src') || '';
+  /** Khung video kết quả: khung data-testid cũ + thẻ <video> trong tin của Muse không nằm trong khung nào. */
+  function khungVideoDs() {
+    const ds = $$(KHUNG_VIDEO);
+    for (const v of $$('[data-message-role="assistant"] video')) {
+      if (laVideoAvatar(v) || ds.some((k) => k.contains(v))) continue;
+      ds.push(v.parentElement || v);
+    }
+    return ds;
+  }
   function videoCoNguon(khung) {
-    return $$('video', khung).find((v) => /^blob:|^https?:/.test(v.currentSrc || v.src)) || null;
+    return $$('video', khung).find((v) => !laVideoAvatar(v) && /^blob:|^https?:/.test(nguonVideo(v))) || null;
+  }
+  /** Cuộn tới + bảo thẻ video chưa có nguồn nạp (preload none → auto, load()). → số khung còn chưa có nguồn. */
+  async function napVideo() {
+    const chua = khungVideoDs().filter((k) => !videoCoNguon(k));
+    for (const k of chua) {
+      try { k.scrollIntoView({ block: 'center' }); } catch (_) {}
+      for (const v of $$('video', k)) {
+        try { if (v.preload === 'none') v.preload = 'auto'; if (!nguonVideo(v) && v.getAttribute('data-src')) v.src = v.getAttribute('data-src'); v.load(); } catch (_) {}
+      }
+      await ngu(150);
+    }
+    return khungVideoDs().filter((k) => !videoCoNguon(k)).length;
+  }
+  /** Chẩn đoán video: thẻ video, ảnh, nút và 3 tin cuối của Muse (định dạng như chanDoanAnh để main.js lưu chung). */
+  function chanDoanVideo() {
+    const cat = (x) => String(x || '').replace(/(https?:\/\/[^\s"']{60})[^\s"']+/g, '$1…').replace(/data:[^"']{40}[^"']*/g, 'data:…');
+    const anh = $$('video').map((v) => `VIDEO ${laVideoAvatar(v) ? '[avatar] ' : ''}src="${cat(nguonVideo(v)).slice(0, 90)}" preload=${v.preload} rs=${v.readyState} ${v.videoWidth}x${v.videoHeight} poster=${v.poster ? 'có' : 'không'} khung=${v.closest(KHUNG_VIDEO) ? 'có' : 'không'} tin-muse=${v.closest('[data-message-role="assistant"]') ? 'có' : 'không'}`)
+      .concat($$('[data-message-role="assistant"] img').map((i) => `IMG ${i.naturalWidth}x${i.naturalHeight} ${cat((i.currentSrc || i.src).slice(0, 90))}`))
+      .concat([`document.visibilityState=${document.visibilityState} hasFocus=${document.hasFocus()}`]);
+    const nut = $$('[data-message-role="assistant"] button, [data-message-role="assistant"] [role="button"]').slice(0, 40)
+      .map((b) => `${b.tagName} "${nhan(b)}" pel=${b.getAttribute('data-pel-click') || ''} testid=${b.getAttribute('data-testid') || ''}`);
+    const tin = tinMuse().slice(-3).map((m) => m.outerHTML).join('\n<hr>\n');
+    return { url: location.href, anh, nut, khung: cat(tin).slice(0, 120000), lop: '' };
   }
 
   /** Tình hình chat hiện tại: Muse đã trả ảnh/video chưa, hay đang gõ, hay trả chữ. */
   function ketQua() {
     const ms = tinMuse();
     const khungAnh = $$('[data-testid="hatch-chat-attachment-presentation-image"]');
-    const khungVideo = $$('[data-testid="hatch-chat-attachment-presentation-video"]');
+    const khungVideo = khungVideoDs();   // 1.8.3
     return {
       url: location.href,
       thread: /\/thread\/(?!new\b)[^/?#]+/.test(location.pathname) ? location.href : '',   // 1.5.1
@@ -252,6 +293,7 @@
       dangGo: $$('[aria-label]').some((e) => NHAN.dangGo.test(nhan(e))) ||
         ms.some((m) => m.querySelector('[aria-busy="true"]')),
       chu: ms.map((m) => (m.innerText || '').trim()).filter(Boolean).join('\n').slice(0, 600),
+      chuCuoi: ms.length ? (ms[ms.length - 1].innerText || '').trim().slice(0, 400) : '',   // 1.8.3: tin cuối của Muse
       canDangNhap: canDangNhap(),
       matKetNoi: matKetNoi(),
       trangThaiMuse: chuTrangThaiMuse(),
@@ -505,10 +547,10 @@
         if (moXem) await dongTrinhXem();
       }
     }
-    for (const khung of $$('[data-testid="hatch-chat-attachment-presentation-video"]')) {
+    for (const khung of khungVideoDs()) {
       const v = videoCoNguon(khung);
       if (!v) continue;
-      const b = await taiBlob(v.currentSrc || v.src, han);
+      const b = await taiBlob(nguonVideo(v), han);
       ra.push({ loai: 'video', mime: b.type || 'video/mp4', w: v.videoWidth || 0, h: v.videoHeight || 0, b64: await blobSangB64(b) });
     }
     return ra;
@@ -806,6 +848,6 @@
     return { ok: true, da, conLai: hangChat().length };
   }
 
-  window.__muse = { phienBan: 1, trangThai, gui, ketQua, layFile, diemAnh, layAnhXem, diemNutXem, docAnhTai, chanDoanAnh, hanMuc, xoaChatDangMo, xoaNhieuChat, diemXoa, chanDoanXoa: () => chanDoanXoa() };
+  window.__muse = { phienBan: 1, trangThai, gui, ketQua, layFile, napVideo, chanDoanVideo, diemAnh, layAnhXem, diemNutXem, docAnhTai, chanDoanAnh, hanMuc, xoaChatDangMo, xoaNhieuChat, diemXoa, chanDoanXoa: () => chanDoanXoa() };
 })();
 undefined;

@@ -1,4 +1,12 @@
-# AI Automation Studio 1.8.2
+# AI Automation Studio 1.8.3
+
+- **Sửa: video Muse đã tạo xong mà app không nhận ra, đứng mãi ở "Muse đang tạo video" (thanh % lên rất chậm, như bị treo).** Muse giờ chỉ nạp video khi trang của nó đang hiện trên màn hình, mà các luồng của app chạy ẩn — nên bấm *Hiện tab* thì thấy video đã xong, còn app thì không thấy. Giờ khi Muse đã có video (hoặc mới trả lời "đang tạo video") mà trang ẩn chưa nạp, app **hiện tạm trang đó vài giây ở chế độ trong suốt**: bạn không thấy, không bị chắn chuột hay bàn phím. Muse nạp video, app tải về như thường. Nhật ký ghi dòng `👁 … hiện tạm trang Muse` và `video đã nạp sau … giây chờ`.
+- **Sửa: video bị tạo trùng / tài khoản bị tính lỗi oan.** Muse giờ thường trả lời chữ trước ("…and generating the video now", "Queued video scaling…") rồi mới gửi video vài phút sau. Trước đây chữ này bị coi là "Muse trả lời chữ, không có video", nên app gửi lại prompt ở tài khoản khác. Giờ app chờ tiếp, hết giờ thì giữ chat và kiểm lại; chỉ câu báo hỏng (vd "no video was generated…") mới chuyển tài khoản. Kiểm việc dở / *Tải về* từ chat cũ cũng hiện tạm trang như trên.
+- Đã hiện trang 2 lần mà video vẫn không nạp → app lưu tệp chẩn đoán vào `Tài liệu\AI Automation Studio\chan-doan-muse\video-chua-nap-<số>-….html` (tối đa 6 tệp mỗi lần mở app). Gặp dòng này trong nhật ký thì gửi tệp đó cho người phát triển.
+- **Lấy lại video đang kẹt:** cập nhật lên 1.8.3, mở app → app tự kiểm các việc Muse dở và tải những video đã xong. Việc nào vẫn đứng: chọn việc → cột Chi tiết → *Tab của việc này* → **Tải về**.
+- Mọi thứ khác giữ nguyên như 1.8.2.
+
+## Bản 1.8.2
 
 - **Video motion mỗi video một giao diện.** 6 giao diện: Cổ điển (như cũ), Điện ảnh, Báo chí, Hiện đại, Hồ sơ, Sử thi — mỗi giao diện đổi phông chữ, màu chữ và cách làm nền ảnh của cảnh (độ tối, độ mờ, lớp màu nhấn, ánh sepia). Tên trùng với bộ giao diện đồ họa chữ của CapCut Draft Studio 0.8.0, nên một video dùng một kiểu cho cả hai.
 - File motion chọn giao diện bằng sheet **GIAO DIEN** (`bo` = co-dien / dien-anh / bao-chi / hien-dai / ho-so / su-thi, `mau_nhan` = mã hex màu nhấn). Skill chia cảnh tự ghi sheet này theo kịch bản.

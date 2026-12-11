@@ -356,6 +356,7 @@ function xemTabViec(id, thread) {
   if (x && (!thread || thread === j.thread)) {
     const w = x.luong.nen === 'flow' ? x.luong.tab && x.luong.tab.view : viewCuaLuong.get(x.luong);
     if (w && !w.isDestroyed()) {
+      thoiDanhThuc(w, false);   // 1.8.3: đang hiện tạm trong suốt → hiện thật
       w.setSkipTaskbar(false);
       w.show();
       w.focus();
@@ -386,6 +387,7 @@ function xemTabViec(id, thread) {
 
 function dongCuaSoAn(w) {
   if (!w || w.isDestroyed()) return;
+  if (dangDanhThuc.has(w)) { clearTimeout(dangDanhThuc.get(w)); dangDanhThuc.delete(w); }
   w.__huy = true;
   w.destroy();
 }
@@ -475,6 +477,42 @@ async function datHieuUng(wc) {
 
 // ── Luồng chạy ngầm ───────────────────────────────────────────────────────
 const viewCuaLuong = new Map();
+
+/**
+ * 1.8.3 — "đánh thức" cửa sổ luồng Muse chạy ẩn: hiện tạm `ms` mili giây rồi ẩn lại. Nhật ký người dùng 11/12/2026:
+ * video Muse đã xong mà luồng ẩn mãi báo "đang tạo"; bấm "Hiện tab" thì 13–15 giây sau app tải được → trang Muse chỉ
+ * nạp video khi cửa sổ được hiện thật. Hiện TRONG SUỐT (opacity 0), không nhận chuột, không lấy tiêu điểm, không lên
+ * thanh tác vụ → người dùng không thấy, không bị cướp bàn phím / chuột. Người dùng đang xem cửa sổ đó → không đụng.
+ */
+const dangDanhThuc = new Map();   // BrowserWindow → hẹn ẩn lại
+function danhThucCuaSo(w, ms) {
+  if (!w || w.isDestroyed() || xemLuong) return false;
+  if (dangDanhThuc.has(w)) return true;
+  if (w.isVisible()) return false;   // đang hiện (người dùng bấm "Hiện tab") — trang đã được vẽ
+  try {
+    w.setOpacity(0);
+    w.setIgnoreMouseEvents(true);
+    w.setFocusable(false);
+    w.setSkipTaskbar(true);
+    w.showInactive();
+  } catch (_) { return false; }
+  dangDanhThuc.set(w, setTimeout(() => thoiDanhThuc(w, true), Math.max(1000, ms || 12000)));
+  return true;
+}
+/** Thôi đánh thức: `an` = ẩn lại (hết giờ); false = người dùng muốn xem cửa sổ → để hiện, trả lại độ đục / chuột. */
+function thoiDanhThuc(w, an) {
+  const h = dangDanhThuc.get(w);
+  if (h === undefined) return;
+  clearTimeout(h);
+  dangDanhThuc.delete(w);
+  try {
+    if (w.isDestroyed()) return;
+    if (an) w.hide();
+    w.setOpacity(1);
+    w.setIgnoreMouseEvents(false);
+    w.setFocusable(true);
+  } catch (_) {}
+}
 let xemLuong = !!process.env.MUSE_SHOW_LANES;
 
 /**
@@ -524,7 +562,8 @@ function taoLuong(tk, stt, duAnId) {
   // Giữ kích thước thật 1280×800 (không thu nhỏ): trang quá nhỏ có thể không vẽ ảnh.
   const w = taoCuaSoAn(tk, `Muse · ${id}`);
   if (xemLuong) w.showInactive();
-  const l = new Luong({ id, taiKhoan: tk, wc: w.webContents, nguon: NGUON_TRANG, goc: GOC_MUSE, log, ...tuyChonLuongMuse() });
+  const l = new Luong({ id, taiKhoan: tk, wc: w.webContents, nguon: NGUON_TRANG, goc: GOC_MUSE, log, ...tuyChonLuongMuse(),
+    danhThuc: (ms) => danhThucCuaSo(w, ms) });
   viewCuaLuong.set(l, w);
   return l;
 }

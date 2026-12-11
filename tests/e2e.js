@@ -70,6 +70,7 @@ function driveApi(req, res) {
   json({ loi: 'khong-co' });
 }
 const daGui = [];
+const daHien = new Set();   // 1.8.3: thread có cửa sổ đã được hiện (POST /__da-hien)
 const flowGhi = [];   // mọi thứ engine Flow giả nhận được (mẻ, kho ảnh, chế độ…)
 let duAnFlow = ['gia-khac'];
 // 1.5.0 — Flow Music giả: mỗi lần gửi ra 2 bài sau taoMs; hết credit / chỉ trả lời chữ / thiếu MP3 theo cấu hình.
@@ -279,6 +280,16 @@ const sv = http.createServer((req, res) => {
     res.end(JSON.stringify(daGui.filter((g) => !g.xoa).reverse().map((g) => ({ thread: g.thread, tieuDe: String(g.prompt).slice(0, 30).replace(/[<&"]/g, '') }))));
     return;
   }
+  // 1.8.3: cửa sổ của chat đã được hiện (bài kiểm bắt sự kiện 'show' của cửa sổ luồng) — trang giả VIDEO_AN mới nạp video.
+  if (req.method === 'POST' && req.url === '/__da-hien') {
+    let b = '';
+    req.setEncoding('utf8');
+    req.on('data', (d) => { b += d; });
+    req.on('end', () => { try { daHien.add(JSON.parse(b).thread); } catch (_) {} res.end('ok'); });
+    return;
+  }
+  { const mh = req.url.match(/^\/__da-hien\/([^/?]+)/);
+    if (mh) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ hien: daHien.has(mh[1]) })); return; } }
   if (req.url === '/__da-gui') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(daGui)); return; }
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(fixture);
@@ -295,7 +306,8 @@ sv.listen(0, '127.0.0.1', () => {
   const p = spawn(exe || electron, args, {
     cwd: path.join(__dirname, '..'),
     env: { ...process.env, MUSE_URL: url, MUSE_TEST: FLOW ? 'tests/flow-e2e-chay.js' : NHAC ? 'tests/nhac-e2e-chay.js' : DRIVE ? 'tests/drive-e2e-chay.js' : QUET ? 'tests/quet-e2e-chay.js' : THEODOI ? 'tests/theo-doi-e2e-chay.js' : KIEMDO ? 'tests/kiem-do-e2e-chay.js' : DONDEP ? 'tests/don-dep-e2e-chay.js' : FOOTAGE ? 'tests/footage-e2e-chay.js' : MOTION ? 'tests/motion-e2e-chay.js' : DASH ? 'tests/dashboard-e2e-chay.js' : 'tests/e2e-chay.js', DRIVE_URL: url, NHAC_URL: `${url}/fmusic/`, MUSE_DATA_DIR: path.join(tam, 'data'),
-      MUSE_E2E_TAM: tam, MUSE_NO_UPDATE_CHECK: '1', MUSE_CHO_KET_NOI_MS: '4000', FOOTAGE_PEXELS_URL: `${url}/pexels`, FOOTAGE_PIXABAY_URL: `${url}/pixabay`,
+      MUSE_E2E_TAM: tam, MUSE_NO_UPDATE_CHECK: '1', MUSE_CHO_KET_NOI_MS: '4000',
+      ...(KIEMDO ? { MUSE_DANH_THUC_MS: '4000', MUSE_DANH_THUC_CACH_MS: '8000', MUSE_DANH_THUC_SAU_MS: '3000', MUSE_DANH_THUC_SAU_MO_MS: '2000' } : {}), FOOTAGE_PEXELS_URL: `${url}/pexels`, FOOTAGE_PIXABAY_URL: `${url}/pixabay`,
       FOOTAGE_TAY_URL: `${url}/__stock/tim?q={q}&trang={trang}`,
       ...(FLOW ? { FLOW_TEST_URL: `${url}/fx/vi/tools/flow`, FLOW_TEST_HOST: '^http://127\\.0\\.0\\.1:\\d+/fx/',
         FLOW_TEST_NGUON: 'tests/flow-gia/nguon.js', FLOW_CHO_SAN_SANG_MS: '30000', FLOW_CHO_TAI_MS: '45000' } : {}) },

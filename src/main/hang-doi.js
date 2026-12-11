@@ -324,6 +324,19 @@ function tienDoUoc(job, bayGio, duKienGiay) {
 }
 
 /** Đã đủ chưa để coi là xong: ảnh cần ≥1 ảnh, video cần ≥1 video. */
+/**
+ * 1.8.3 — Muse báo ĐANG LÀM (chưa xong) bằng chữ: "…and generating the video now", "Queued video scaling…", "đang tạo…".
+ * Muse giờ trả lời chữ trước rồi chạy việc nền (khung "Today" bên phải), video tới sau vài phút → chữ kiểu này KHÔNG phải
+ * "Muse hỏi lại / trả chữ" (trước bị tính lỗi sau 120 giây rồi gửi lại tài khoản khác = video trùng, tốn lượt).
+ * Câu báo hỏng ("no video was generated", "couldn't", "sorry"…) thì không tính là đang làm.
+ */
+const RE_DANG_LAM = /\b(generat(e|ing)|creat(e|ing)|render(ing)?|animat(e|ing)|process(ing)?|queu(e|ed|ing)|scal(e|ing)|working on|in progress|apply(ing)?|will (send|deliver|share)|one moment|hang tight|be right back|coming (right )?up)\b|đang (tạo|làm|xử lý|dựng|render|chuẩn bị)|sẽ gửi|chờ (một )?chút|chút nữa/i;
+const RE_HONG = /no (video|image)s? (was|were|has been|could be) (generated|created)|\b(couldn'?t|can'?t|cannot|unable|failed|failure|error|sorry|unfortunately|not able)\b|re-?send|không (thể|tạo được|làm được)|xin lỗi|lỗi|thất bại/i;
+function laDangLam(chu) {
+  const s = String(chu || '');
+  return !!s && RE_DANG_LAM.test(s) && !RE_HONG.test(s);
+}
+
 function daXong(loai, kq) {
   return loai === 'video' ? kq.soVideo > 0 : kq.soAnh > 0;
 }
@@ -495,7 +508,7 @@ function ghepGoiViec(kho, g) {
 const HD = {
   TY_LE, MAU_MAC_DINH, MAU_TEN_MAC_DINH, MAU_TEN_ANH_MAC_DINH, PROMPT_VIDEO_MAC_DINH, slugTen, tachPrompt, timNhanVat, taoTinNhan, tenFile, mimeTuDuoi, chuCoAnh, laAnhNho, chonKhoang, DUOI_LOAI, mauKhopFile, soTuTen, soTheoTenAnh, ghepThuMucAnh,
   docSoChay, chonTheoSo, gonSo, chonViecTheoSo, taoGoiViec, ghepGoiViec,
-  viecKeTiep, taiKhoanChoViec, taiKhoanChoViecDs, thoiGianDuKien, duDoanConLai, tienDoUoc, daXong, laTraLoiChu, laChanKhuVuc, laTuChoi, laHetLuot, soSanhTuNhien, keHoachTai
+  viecKeTiep, taiKhoanChoViec, taiKhoanChoViecDs, thoiGianDuKien, duDoanConLai, tienDoUoc, daXong, laDangLam, laTraLoiChu, laChanKhuVuc, laTuChoi, laHetLuot, soSanhTuNhien, keHoachTai
 };
 // Dùng chung cho tiến trình chính (require) và giao diện (<script> → window.HD).
 if (typeof module !== 'undefined' && module.exports) module.exports = HD;

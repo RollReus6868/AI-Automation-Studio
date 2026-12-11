@@ -5367,6 +5367,68 @@ console.log('\n── 1.8.0 Dashboard: dự án tổng, các mục, hẹn giờ 
   });
 }
 
+console.log('\n── 1.8.3 ─────────────────────────────────────');
+test('1.8.3 laDangLam: Muse báo đang làm ("generating the video now", "Queued video scaling") ≠ trả chữ / báo hỏng', () => {
+  const co = ['Applying your illustration-to-animation spec — 1920x1080, locked camera, face-lock, silent mouths, quiet ambient only — and generating the video now.',
+    'Queued video scaling to 1920x1080', 'Creating your video now, one moment.', 'Mình đang tạo video, chờ chút nhé.'];
+  const khong = ['Scene 021 (021-0db9a20e.png): no video was generated — the stored copy is 1706x960, below 1920x1080; please re-send it at full 1920x1080 resolution.',
+    'Bạn muốn ảnh theo phong cách nào?', 'Mình không thể tạo video từ ảnh này.', 'Bạn đã hết lượt tạo video trong 24 giờ qua. Vui lòng thử lại sau.',
+    "Sorry, I couldn't generate that video.", 'Video đây bạn nhé!', ''];
+  assert.deepStrictEqual(co.map(HD.laDangLam), co.map(() => true));
+  assert.deepStrictEqual(khong.map(HD.laDangLam), khong.map(() => false));
+});
+test('1.8.3 luồng Muse: khung video chưa có nguồn (trang ẩn chưa nạp) → hiện tạm trang rồi tải được; Muse trả chữ "đang tạo" không bị tính trả chữ', () => {
+  const { execFileSync } = require('child_process');
+  const ma = `
+    const { Luong } = require(${JSON.stringify(path.join(__dirname, '../src/main/luong'))});
+    const cach = process.argv[1];
+    let danh = 0, nap = 0, hoi = 0;
+    const CHU = 'Applying your spec — and generating the video now.';
+    const wc = { isDestroyed: () => false, loadURL: () => Promise.resolve(), debugger: { isAttached: () => true, sendCommand: async () => ({}) },
+      executeJavaScript: (c) => {
+        if (/phienBan/.test(c)) return Promise.resolve(true);
+        if (/trangThai\\(\\)/.test(c)) return Promise.resolve({ coONhap: true });
+        if (/gui\\(/.test(c)) return Promise.resolve({ ok: true, thread: 'https://muse/thread/1' });
+        if (/napVideo/.test(c)) { nap++; return Promise.resolve(1); }
+        if (/chanDoanVideo/.test(c)) return Promise.resolve({ url: 'x', anh: [], nut: [], khung: '' });
+        if (/ketQua\\(\\)/.test(c)) {
+          hoi++;
+          if (cach === 'chu') return Promise.resolve({ soAnh: 0, soVideo: 0, soKhungAnh: 0, soKhungVideo: 0, dangGo: false, soTinMuse: 1, chu: CHU, chuCuoi: CHU });
+          // 'nap': Muse trả chữ 2 lần đầu, rồi có khung video chưa nguồn; có nguồn sau khi trang được hiện tạm
+          if (hoi <= 2) return Promise.resolve({ soAnh: 0, soVideo: 0, soKhungAnh: 0, soKhungVideo: 0, dangGo: false, soTinMuse: 1, chu: CHU, chuCuoi: CHU });
+          return Promise.resolve({ soAnh: 0, soKhungAnh: 0, soKhungVideo: 1, soVideo: danh ? 1 : 0, dangGo: false, soTinMuse: 2, chu: CHU, chuCuoi: '0:10' });
+        }
+        if (/layFile/.test(c)) return Promise.resolve([{ loai: 'video', mime: 'video/mp4', b64: 'AA==' }]);
+        return Promise.resolve(0);
+      } };
+    const nk = [];
+    const l = new Luong({ id: 'L', wc, nguon: '', goc: 'https://muse', log: (m, x) => nk.push(x), danhThuc: cach === 'khong' ? null : (ms) => { danh++; return true; } });
+    l.chay({ so: 5, loai: 'video' }, { tinNhan: 'x', choToiDaGiay: cach === 'chu' ? 9 : 40, choChuGiay: 1, choGui: async () => {}, capNhat: () => {} })
+      .then((r) => { console.log(JSON.stringify({ r, danh, nap, nk })); process.exit(0); });
+    setTimeout(() => { console.log(JSON.stringify({ r: 'TREO', danh, nap, nk })); process.exit(0); }, 60000);`;
+  const env = { ...process.env, MUSE_DANH_THUC_MS: '500', MUSE_DANH_THUC_CACH_MS: '2000', MUSE_DANH_THUC_SAU_MS: '1000' };
+  const chay = (cach) => JSON.parse(execFileSync(process.execPath, ['-e', ma, cach], { env, encoding: 'utf8' }).trim());
+  const a = chay('nap');
+  assert.ok(a.r.ok && a.r.files[0].loai === 'video' && a.danh >= 1 && a.nap >= 1, JSON.stringify(a));
+  assert.ok(a.nk.some((x) => /#5 👁 Muse đã có video nhưng trang chạy ẩn chưa nạp — hiện tạm trang Muse/.test(x)) || a.nk.some((x) => /#5 👁 chưa thấy video trong chat — hiện tạm trang Muse/.test(x)), a.nk.join('\n'));
+  assert.ok(a.nk.some((x) => /#5 video đã nạp sau \d+ giây chờ \(\d+ lần hiện tạm trang\)/.test(x)), a.nk.join('\n'));
+  // Không có cách hiện trang (luồng không phải cửa sổ) → hết giờ, KHÔNG báo trả chữ; còn khung video → đang tạo (giữ chat).
+  const b = chay('khong');
+  assert.ok(!b.r.ok && b.r.quaGio && b.r.dangTao && b.r.giuThread && !/trả lời chữ/.test(b.r.loi), JSON.stringify(b.r));
+  // Muse chỉ trả chữ "generating the video now" quá choChuGiay → không bị coi là trả chữ; hết giờ = đang tạo (giữ chat, không gửi lại).
+  const c = chay('chu');
+  assert.ok(!c.r.ok && c.r.quaGio && c.r.dangTao && !/trả lời chữ/.test(c.r.loi), JSON.stringify(c.r));
+});
+test('1.8.3 trang Muse: video nhận ở mọi tin của Muse (bỏ video avatar), nguồn đọc cả src / <source> / data-src; hiện tạm cửa sổ trong suốt, không chắn chuột', () => {
+  const m = docNguon('src/inject/muse-trang.js'), main = docNguon('main.js');
+  assert.ok(/const khungVideo = khungVideoDs\(\);/.test(m) && /\$\$\('\[data-message-role="assistant"\] video'\)/.test(m) && /data-hatch-media-owner/.test(m));
+  assert.ok(/nguonVideo = \(v\) => v\.currentSrc \|\| v\.getAttribute\('src'\) \|\| \(\(\$\('source\[src\]', v\)/.test(m) && /window\.__muse = \{[^}]*napVideo, chanDoanVideo/.test(m));
+  const f = main.slice(main.indexOf('function danhThucCuaSo('), main.indexOf('function thoiDanhThuc('));
+  assert.ok(/w\.setOpacity\(0\)/.test(f) && /w\.setIgnoreMouseEvents\(true\)/.test(f) && /w\.setFocusable\(false\)/.test(f) && /w\.showInactive\(\)/.test(f) && !/w\.show\(\)|w\.focus\(\)/.test(f));
+  assert.ok(/thoiDanhThuc\(w, false\);[^\n]*\n\s*w\.setSkipTaskbar\(false\);\n\s*w\.show\(\);/.test(main), '"Hiện tab" khi đang hiện tạm → trả lại độ đục, chuột');
+  assert.ok(/danhThuc: \(ms\) => danhThucCuaSo\(w, ms\)/.test(main));
+});
+
 Promise.all(choAsync).then(() => {
   console.log('\n──────────────────────────────────────────────');
   console.log(`KẾT QUẢ: ${pass}/${pass + loi.length} PASS`);
