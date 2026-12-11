@@ -17,13 +17,10 @@ const HAN_GOI_MS = Number(process.env.MUSE_HAN_GOI_MS) || 60000;           // m�
 const HAN_GUI_MS = Number(process.env.MUSE_HAN_GUI_MS) || 180000;          // gửi prompt (đính kèm ảnh ≤30 s, nút Gửi ≤60 s…)
 const HAN_LAY_FILE_MS = Number(process.env.MUSE_HAN_LAY_FILE_MS) || 240000; // lấy file gốc (video vài chục MB)
 const HAN_MO_TRANG_MS = Number(process.env.MUSE_HAN_MO_TRANG_MS) || 45000;
-// 1.8.3: "đánh thức" trang chạy ẩn để Muse nạp video (nhật ký 11/12/2026: video xong mà luồng ẩn không thấy, bấm "Hiện tab"
-// là 13–15 giây sau tải được). Khung video chưa có nguồn → hiện tạm ngay; Muse mới trả chữ ("generating the video now")
-// → sau DANH_THUC_SAU_MS (mở lại chat cũ: DANH_THUC_SAU_MO_MS); mỗi lần hiện DANH_THUC_MS, cách nhau ≥ DANH_THUC_CACH_MS.
+// 1.8.3: "đánh thức" trang chạy ẩn (hiện tạm trong suốt) khi khung video chưa có nguồn lẫn nút mở; mỗi lần hiện
+// DANH_THUC_MS, cách nhau ≥ DANH_THUC_CACH_MS. (1.8.4: gốc lỗi thật là video phải bấm mở — xem videoDayDu.)
 const DANH_THUC_MS = Number(process.env.MUSE_DANH_THUC_MS) || 12000;
 const DANH_THUC_CACH_MS = Number(process.env.MUSE_DANH_THUC_CACH_MS) || 45000;
-const DANH_THUC_SAU_MS = Number(process.env.MUSE_DANH_THUC_SAU_MS) || 20000;
-const DANH_THUC_SAU_MO_MS = Number(process.env.MUSE_DANH_THUC_SAU_MO_MS) || 4000;
 const CHAN_DOAN_VIDEO_TOI_DA = 6;   // tệp chẩn đoán video mỗi lần mở app (đủ để sửa, không làm đầy ổ)
 let soChanDoanVideo = 0;
 
@@ -104,6 +101,62 @@ class Luong {
     if (!cd) return '';
     soChanDoanVideo++;
     return this.luuChanDoan(`${ten}-${job.so}`, cd) || '';
+  }
+
+  /**
+   * 1.8.4 — VIDEO Muse kiểu mới (tệp chẩn đoán người dùng 11/12/2026): trong chat chỉ có ảnh thu nhỏ + nút
+   * "Open animated video <tệp>.mp4", video thật nằm ở trình xem. layFile() đã thử mở bằng JavaScript; ở đây:
+   *  • canChuotThat (bấm JS không mở) → chuột thật vào nút mở → lấy video trình xem;
+   *  • vẫn không tải được nguồn (hoặc canNutTai) → mở trình xem rồi bấm nút tải ↓ (bắt file ở will-download của phiên).
+   * Cuối cùng đóng trình xem. Không được → tệp chẩn đoán, trả null.
+   */
+  async videoDayDu(job, f) {
+    const k = f.chiSo || 0;
+    let tot = null, cd = null, moDuoc = false, cach = '';
+    try {
+      if (f.canChuotThat) {
+        const d = await this.goi(`window.__muse.diemVideo(${k})`);
+        if (d && Number.isFinite(d.x)) {
+          const bam = await bamChuotThat(this.wc, d.x, d.y);
+          if (bam && bam.ok) {
+            const r = await this.goi(`window.__muse.layVideoXem(${JSON.stringify({ k, hanMs: HAN_LAY_FILE_MS - 15000, cachLay: 'chuot-that' })})`, HAN_LAY_FILE_MS);
+            if (r && r.file) tot = r.file; else { cd = r && r.chanDoan; moDuoc = !!(r && r.moDuoc); }
+          }
+        }
+      } else {
+        moDuoc = !!(await this.goi(`window.__muse.moVideoGiu(${k})`).catch(() => null) || {}).moDuoc;
+      }
+      if (!tot && moDuoc && this.choTai) {
+        const n = await this.goi(`window.__muse.diemNutVideo('tai')`).catch(() => null);
+        if (n && Number.isFinite(n.x)) {
+          const ch = this.choTai(this.wc, 150000);
+          await bamChuotThat(this.wc, n.x, n.y);
+          const t = await ch.hua;
+          if (t && t.ok && this.docB64) {
+            const b64 = this.docB64(t.duongDan);
+            if (b64 && b64.length > 1000) { tot = { loai: 'video', mime: /^video\//.test(t.mime || '') ? t.mime : 'video/mp4', w: f.w || 0, h: f.h || 0, cachLay: 'nut-tai', b64 }; cach = 'bằng nút tải ↓ của Muse'; }
+          } else ch.huy();
+        }
+        if (!tot && !cd) cd = await this.goi('window.__muse.chanDoanVideo()').catch(() => null);
+      }
+    } finally {
+      for (let lan = 0; lan < 2; lan++) {
+        const c = await this.goi(`window.__muse.diemNutVideo('dong')`).catch(() => ({ daDong: true }));
+        if (!c || c.daDong) break;
+        if (Number.isFinite(c.x)) await bamChuotThat(this.wc, c.x, c.y); else await this.phimThat('Escape', 'Escape', 27);
+        await new Promise((res) => setTimeout(res, 600));
+        if (lan === 1) await this.phimThat('Escape', 'Escape', 27);
+      }
+    }
+    if (tot) {
+      this.log('info', `[${this.id}] #${job.so} lấy video ${cach || 'bằng chuột thật (Muse bỏ qua cú bấm tự động)'}${f.ten ? ` — ${f.ten}` : ''}`);
+      return tot;
+    }
+    if (!cd) cd = await this.goi('window.__muse.chanDoanVideo()').catch(() => null);
+    const p = cd && this.luuChanDoan && soChanDoanVideo < CHAN_DOAN_VIDEO_TOI_DA ? (soChanDoanVideo++, this.luuChanDoan(`video-khong-mo-${job.so}`, cd)) : '';
+    this.log('warning', `[${this.id}] #${job.so} Muse đã có video${f.ten ? ` (${f.ten})` : ''} nhưng chưa lấy được${f.loiLay ? ` (${f.loiLay})` : ''}` +
+      (p ? ` — đã lưu tệp chẩn đoán ${p}, gửi tệp này cho người phát triển.` : ''));
+    return null;
   }
 
   /** Phím thật (kênh debugger) — Escape đóng trình xem khi không thấy nút ✕. */
@@ -276,12 +329,13 @@ class Luong {
       // 1.8.3: video — khung video chưa có nguồn (Muse đã xong, trang ẩn chưa nạp) / Muse mới trả chữ / mở lại chat cũ mà
       // chưa thấy tin nào → hiện tạm trang cho Muse nạp (cách nhau DANH_THUC_CACH_MS). Hiện 2 lần vẫn chưa có nguồn → chẩn đoán.
       if (job.loai === 'video' && !hd.daXong('video', kq) && !kq.dangGo) {
+        // 1.8.4: tệp chẩn đoán người dùng (11/12/2026) cho thấy trang KHÔNG bị ẩn (visibilityState visible) — lỗi thật là
+        // Muse không còn đặt <video> trong chat (xem muse-trang.js nutMoVideo). Chỉ còn hiện tạm khi có khung video mà không
+        // có cả nguồn lẫn nút mở (chưa gặp trên Muse thật), không hiện tạm suốt lúc Muse còn đang tạo nữa.
         const choNap = kq.soKhungVideo > kq.soVideo;
-        const choMuse = !!kq.chu && !kq.soKhungAnh && !kq.soKhungVideo;
-        const trangTrong = tiepTuc && !kq.soTinMuse;
-        if (choNap || choMuse || trangTrong) {
+        if (choNap) {
           if (!choTu) choTu = Date.now();
-          const sau = choNap ? 0 : tiepTuc ? DANH_THUC_SAU_MO_MS : DANH_THUC_SAU_MS;
+          const sau = 0;
           if (Date.now() - choTu >= sau && Date.now() - lanDanh >= DANH_THUC_CACH_MS) {
             lanDanh = Date.now();
             soLanDanh++;
@@ -306,7 +360,15 @@ class Luong {
         try {
           files = await this.goi(`window.__muse.layFile(${JSON.stringify({ png: !!ctx.png, hanMs: HAN_LAY_FILE_MS - 15000 })})`, HAN_LAY_FILE_MS);
         } catch (err) { loiLay = err.message; }
-        const dung = (files || []).filter((f) => f.loai === (job.loai === 'video' ? 'video' : 'anh'));
+        let dung = (files || []).filter((f) => f.loai === (job.loai === 'video' ? 'video' : 'anh'));
+        // 1.8.4: video Muse kiểu mới — bấm mở bằng JavaScript không ăn (canChuotThat) / nguồn của trình xem không tải được
+        // (canNutTai) → chuột thật / nút tải ↓ của trình xem.
+        for (let i = 0; i < dung.length; i++) {
+          if (dung[i].loai !== 'video' || dung[i].b64) continue;
+          const tot = await this.videoDayDu(job, dung[i]).catch((err) => { this.log('warning', `[${this.id}] #${job.so} lấy video lỗi: ${err.message}`); return null; });
+          if (tot) dung[i] = tot;
+        }
+        dung = dung.filter((f) => f.b64);
         // 1.5.4: ảnh chỉ lấy được bản xem trước (Muse bỏ qua cú bấm JavaScript vào ảnh) → bấm CHUỘT THẬT mở trình xem.
         for (let i = 0; i < dung.length; i++) {
           if (!dung[i].canChuotThat) continue;

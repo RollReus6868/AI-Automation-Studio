@@ -70,7 +70,6 @@ function driveApi(req, res) {
   json({ loi: 'khong-co' });
 }
 const daGui = [];
-const daHien = new Set();   // 1.8.3: thread có cửa sổ đã được hiện (POST /__da-hien)
 const flowGhi = [];   // mọi thứ engine Flow giả nhận được (mẻ, kho ảnh, chế độ…)
 let duAnFlow = ['gia-khac'];
 // 1.5.0 — Flow Music giả: mỗi lần gửi ra 2 bài sau taoMs; hết credit / chỉ trả lời chữ / thiếu MP3 theo cấu hình.
@@ -280,16 +279,14 @@ const sv = http.createServer((req, res) => {
     res.end(JSON.stringify(daGui.filter((g) => !g.xoa).reverse().map((g) => ({ thread: g.thread, tieuDe: String(g.prompt).slice(0, 30).replace(/[<&"]/g, '') }))));
     return;
   }
-  // 1.8.3: cửa sổ của chat đã được hiện (bài kiểm bắt sự kiện 'show' của cửa sổ luồng) — trang giả VIDEO_AN mới nạp video.
-  if (req.method === 'POST' && req.url === '/__da-hien') {
-    let b = '';
-    req.setEncoding('utf8');
-    req.on('data', (d) => { b += d; });
-    req.on('end', () => { try { daHien.add(JSON.parse(b).thread); } catch (_) {} res.end('ok'); });
+  // 1.8.4: video gốc cho nút tải ↓ của trình xem video (trang giả VIDEO_MO), và nguồn video hỏng (CHITAI).
+  if (req.url === '/__video-goc') {
+    const than = Buffer.alloc(60000, 9);
+    res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': than.length, 'content-disposition': 'attachment; filename="muse-video.mp4"' });
+    res.end(than);
     return;
   }
-  { const mh = req.url.match(/^\/__da-hien\/([^/?]+)/);
-    if (mh) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ hien: daHien.has(mh[1]) })); return; } }
+  if (req.url === '/__video-hong') { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('forbidden'); return; }
   if (req.url === '/__da-gui') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(daGui)); return; }
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.end(fixture);
