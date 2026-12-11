@@ -17,6 +17,15 @@ const HAN_GOI_MS = Number(process.env.MUSE_HAN_GOI_MS) || 60000;           // m�
 const HAN_GUI_MS = Number(process.env.MUSE_HAN_GUI_MS) || 180000;          // gửi prompt (đính kèm ảnh ≤30 s, nút Gửi ≤60 s…)
 const HAN_LAY_FILE_MS = Number(process.env.MUSE_HAN_LAY_FILE_MS) || 240000; // lấy file gốc (video vài chục MB)
 const HAN_MO_TRANG_MS = Number(process.env.MUSE_HAN_MO_TRANG_MS) || 45000;
+// 1.8.3: "đánh thức" trang chạy ẩn để Muse nạp video (nhật ký 11/12/2026: video xong mà luồng ẩn không thấy, bấm "Hiện tab"
+// là 13–15 giây sau tải được). Khung video chưa có nguồn → hiện tạm ngay; Muse mới trả chữ ("generating the video now")
+// → sau DANH_THUC_SAU_MS (mở lại chat cũ: DANH_THUC_SAU_MO_MS); mỗi lần hiện DANH_THUC_MS, cách nhau ≥ DANH_THUC_CACH_MS.
+const DANH_THUC_MS = Number(process.env.MUSE_DANH_THUC_MS) || 12000;
+const DANH_THUC_CACH_MS = Number(process.env.MUSE_DANH_THUC_CACH_MS) || 45000;
+const DANH_THUC_SAU_MS = Number(process.env.MUSE_DANH_THUC_SAU_MS) || 20000;
+const DANH_THUC_SAU_MO_MS = Number(process.env.MUSE_DANH_THUC_SAU_MO_MS) || 4000;
+const CHAN_DOAN_VIDEO_TOI_DA = 6;   // tệp chẩn đoán video mỗi lần mở app (đủ để sửa, không làm đầy ổ)
+let soChanDoanVideo = 0;
 
 /** Promise có hạn: quá `ms` thì trả lỗi (promise gốc vẫn chạy nốt, kết quả về sau bị bỏ). */
 function hanChot(p, ms, ten) {
@@ -36,11 +45,12 @@ class Luong {
    * @param o.log(muc, chu)
    * @param o.choTai(wc, ms) → { hua: Promise<{ok, duongDan, mime}>, huy() }  1.5.4: bắt file Muse tải qua nút ↓ của trình xem
    * @param o.luuChanDoan(ten, duLieu) → đường dẫn tệp chẩn đoán ('' = không lưu)
+   * @param o.danhThuc(ms) → true nếu đã hiện tạm cửa sổ của trang (trong suốt, không nhận chuột) ms mili giây  (1.8.3)
    */
   constructor(o) {
     Object.assign(this, { id: o.id, taiKhoan: o.taiKhoan, wc: o.wc, nguon: o.nguon,
       goc: (o.goc || 'https://muse.ai').replace(/\/$/, ''), log: o.log || (() => {}), choTai: o.choTai || null,
-      luuChanDoan: o.luuChanDoan || null, docB64: o.docB64 || null });
+      luuChanDoan: o.luuChanDoan || null, docB64: o.docB64 || null, danhThuc: o.danhThuc || null });
     this.viec = null;
     this.huy = 0;
     // Muse kẹt "Connecting..." quá lâu chừng này → coi là mất kết nối (vừa mở trang Muse cũng hiện thoáng qua).
@@ -73,6 +83,27 @@ class Luong {
     const co = await hanChot(this.wc.executeJavaScript('!!(window.__muse && window.__muse.phienBan === 1)', true), HAN_GOI_MS, 'trang Muse').catch(() => false);
     if (!co) await hanChot(this.wc.executeJavaScript(this.nguon, true), HAN_GOI_MS, 'trang Muse');
     return await hanChot(this.wc.executeJavaScript(bieuThuc, true), hanMs, 'trang Muse');
+  }
+
+  /**
+   * 1.8.3 — trang chạy ẩn chưa nạp video: hiện tạm cửa sổ (main.js: trong suốt, không nhận chuột, không lấy tiêu điểm),
+   * báo trang "đang được dùng" (giả lập tiêu điểm qua DevTools — không đổi gì của trang), bảo thẻ video nạp.
+   */
+  async danhThucTrang(job, lyDo, bao) {
+    let hien = false;
+    if (this.danhThuc) { try { hien = !!this.danhThuc(DANH_THUC_MS); } catch (_) {} }
+    if (ensureDebugger(this.wc)) this.wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+    try { await this.goi('window.__muse.napVideo()', 15000); } catch (_) {}
+    if (bao) this.log('info', `[${this.id}] #${job.so} 👁 ${lyDo} — ${hien ? 'hiện tạm trang Muse (trong suốt, không chắn chuột) vài giây' : 'nhắc trang Muse'} cho Muse nạp video.`);
+  }
+
+  /** 1.8.3: lưu tệp chẩn đoán video (tối đa CHAN_DOAN_VIDEO_TOI_DA tệp mỗi lần mở app) → đường dẫn hoặc ''. */
+  async chanDoanVideo(job, ten) {
+    if (!this.luuChanDoan || soChanDoanVideo >= CHAN_DOAN_VIDEO_TOI_DA) return '';
+    const cd = await this.goi('window.__muse.chanDoanVideo()', 15000).catch(() => null);
+    if (!cd) return '';
+    soChanDoanVideo++;
+    return this.luuChanDoan(`${ten}-${job.so}`, cd) || '';
   }
 
   /** Phím thật (kênh debugger) — Escape đóng trình xem khi không thấy nút ✕. */
@@ -215,6 +246,9 @@ class Luong {
     let lanLayHong = 0;
     let matTu = 0;
     let kqCuoi = null;   // 1.4.12: lần hỏi kết quả gần nhất (chế độ kiểm chat cũ: Muse còn đang tạo không)
+    // 1.8.3: đánh thức trang ẩn cho Muse nạp video
+    let choTu = 0, lanDanh = 0, soLanDanh = 0, daChanDoan = false;
+    const batDauCho = Date.now();
     while (Date.now() < het) {
       if (!(await this.ngu(3000, huyLuc))) return { ok: false, dung: true, giuThread: true };
       let kq;
@@ -239,7 +273,31 @@ class Luong {
         return { ok: false, matKetNoi: true, loi: `Muse mất kết nối ("${kq.trangThaiMuse}") — chưa tải được kết quả`, giuThread: true };
       }
 
+      // 1.8.3: video — khung video chưa có nguồn (Muse đã xong, trang ẩn chưa nạp) / Muse mới trả chữ / mở lại chat cũ mà
+      // chưa thấy tin nào → hiện tạm trang cho Muse nạp (cách nhau DANH_THUC_CACH_MS). Hiện 2 lần vẫn chưa có nguồn → chẩn đoán.
+      if (job.loai === 'video' && !hd.daXong('video', kq) && !kq.dangGo) {
+        const choNap = kq.soKhungVideo > kq.soVideo;
+        const choMuse = !!kq.chu && !kq.soKhungAnh && !kq.soKhungVideo;
+        const trangTrong = tiepTuc && !kq.soTinMuse;
+        if (choNap || choMuse || trangTrong) {
+          if (!choTu) choTu = Date.now();
+          const sau = choNap ? 0 : tiepTuc ? DANH_THUC_SAU_MO_MS : DANH_THUC_SAU_MS;
+          if (Date.now() - choTu >= sau && Date.now() - lanDanh >= DANH_THUC_CACH_MS) {
+            lanDanh = Date.now();
+            soLanDanh++;
+            await this.danhThucTrang(job, choNap ? 'Muse đã có video nhưng trang chạy ẩn chưa nạp' : 'chưa thấy video trong chat', soLanDanh === 1);
+            continue;
+          }
+          if (choNap && soLanDanh >= 2 && !daChanDoan && Date.now() - lanDanh >= DANH_THUC_MS) {
+            daChanDoan = true;
+            const p = await this.chanDoanVideo(job, 'video-chua-nap');
+            if (p) this.log('warning', `[${this.id}] #${job.so} đã hiện trang ${soLanDanh} lần mà video vẫn chưa nạp — đã lưu tệp chẩn đoán ${p}, gửi tệp này cho người phát triển.`);
+          }
+        } else choTu = 0;
+      }
+
       if (hd.daXong(job.loai, kq)) {
+        if (soLanDanh) this.log('info', `[${this.id}] #${job.so} video đã nạp sau ${Math.round((Date.now() - batDauCho) / 1000)} giây chờ (${soLanDanh} lần hiện tạm trang).`);
         ctx.capNhat({ buoc: 'tai' });
         // Chờ chút cho các khung khác (nếu Muse trả nhiều) nạp xong.
         await this.ngu(1500, huyLuc);
@@ -280,19 +338,26 @@ class Luong {
       if (kq.chu && !kq.dangGo && !kq.soKhungAnh && !kq.soKhungVideo && giay >= 5 && hd.laTuChoi(kq.chu)) {
         return { ok: false, tuChoi: true, loi: `Muse từ chối tạo ${job.loai === 'video' ? 'video' : 'ảnh'}: "${kq.chu.slice(0, 200)}"` };
       }
-      if (hd.laTraLoiChu(kq, giay, ctx.choChuGiay)) {
+      // 1.8.3: Muse báo đang làm ("…generating the video now", "Queued video scaling…") → chờ tiếp, không coi là trả chữ.
+      if (hd.laTraLoiChu(kq, giay, ctx.choChuGiay) && !hd.laDangLam(kq.chuCuoi || kq.chu)) {
         return { ok: false, loi: `Muse trả lời chữ, không có ${job.loai === 'video' ? 'video' : 'ảnh'}: "${kq.chu.slice(0, 200)}"` };
       }
     }
     // 1.4.12: chỉ KIỂM chat cũ (việc dở sau khi tắt app) → báo "chưa xong" kèm Muse còn đang tạo hay không.
+    // 1.8.3: Muse mới báo "đang tạo" bằng chữ (việc nền chưa xong) cũng là đang tạo — giữ chat, không gửi lại (video trùng).
+    const dangLam = (k) => !!(k && (k.dangGo || k.soKhungAnh || k.soKhungVideo || !k.chu || hd.laDangLam(k.chuCuoi || k.chu)));
+    if (job.loai === 'video' && kqCuoi && !kqCuoi.soVideo && (soLanDanh || kqCuoi.soKhungVideo) && !daChanDoan) {
+      const p = await this.chanDoanVideo(job, 'video-khong-thay').catch(() => '');
+      if (p) this.log('warning', `[${this.id}] #${job.so} hết giờ chờ chưa lấy được video — đã lưu tệp chẩn đoán ${p}, gửi tệp này cho người phát triển.`);
+    }
     if (ctx.chiKiem) {
-      const dangTao = !!(kqCuoi && (kqCuoi.dangGo || kqCuoi.soKhungAnh || kqCuoi.soKhungVideo || !kqCuoi.chu));
+      const dangTao = dangLam(kqCuoi);
       return { ok: false, chuaXong: true, dangTao, loi: `Chưa thấy kết quả sau ${ctx.choToiDaGiay} giây`, giuThread: true };
     }
     // 1.5.1: hết giờ chờ mà Muse VẪN ĐANG TẠO (đang gõ / có khung chưa xong / chưa trả lời chữ) → báo kèm dangTao: điều phối
     // giữ chat, kiểm lại sau thay vì gửi lại ở tài khoản khác (nhật ký 17/11/2026: video Muse xong ở giây 301–305 thì app
     // đã bỏ chat, gửi lại tài khoản khác — tốn lượt, tài khoản bị tính lỗi oan rồi nghỉ 15 phút).
-    const dangTao = !!(kqCuoi && (kqCuoi.dangGo || kqCuoi.soKhungAnh || kqCuoi.soKhungVideo || !kqCuoi.chu));
+    const dangTao = dangLam(kqCuoi);
     return { ok: false, loi: `Quá ${ctx.choToiDaGiay} giây chưa thấy kết quả`, giuThread: true, dangTao, quaGio: true };
   }
 }

@@ -15,6 +15,10 @@
     CHAM     → tạo mất 6 giây (mặc định 2 giây)
     TU_CHOI  → Muse từ chối: "Mình không thể tạo video từ ảnh này." (ảnh chụp người dùng 16/10/2026)
     HET_LUOT → 1.4.12: Muse báo hết lượt: "Bạn đã hết lượt tạo video trong 24 giờ qua…" (chữ thật chưa đo — theo lời người dùng)
+    VIDEO_AN → 1.8.3 (nhật ký + ảnh chụp người dùng 11/12/2026): Muse trả CHỮ trước ("…and generating the video now.") trong
+               CHU<n> giây (mặc định 4), rồi tin có khung video = ảnh thu nhỏ + nhãn "0:10" + <video preload="none"> KHÔNG có
+               nguồn; nguồn chỉ gắn khi CỬA SỔ của trang đã được hiện (máy chủ kiểm thử ghi qua POST /__da-hien {thread},
+               trang hỏi GET /__da-hien/<thread> mỗi giây) — như Muse thật chỉ nạp video khi trang hiện.
   Nút dock [data-testid=hatch-dock-more] mở menu bằng POINTERDOWN (như Radix, click() trơn không mở);
   mục cuối menu mở Cài đặt có mức dùng token ([role=progressbar], như Muse 11/10/2026).
   Chưa có cookie muse_login=1 → hiện màn đăng nhập.
@@ -223,6 +227,25 @@ function moMenuChat(id) {
   document.body.appendChild(m);
 }
 
+// 1.8.3 — video chỉ nạp khi cửa sổ hiện (xem VIDEO_AN ở đầu tệp).
+function veVideoAn(id, t, user, quaTre) {
+  const chuMs = 1000 * +((t.prompt.match(/CHU(\d+)/) || [0, 4])[1]);
+  const chu = '<div data-message-item="true" data-message-role="assistant"><div aria-busy="false"><div data-hatch-assistant-message-body="true">Applying your illustration-to-animation spec — 1920x1080, locked camera, quiet ambient only — and generating the video now.</div></div></div>';
+  if (quaTre < chuMs) { veKhung(user + chu); henVe = setTimeout(() => veThread(id), chuMs - quaTre + 50); return; }
+  const poster = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#8a7"/></svg>');
+  veKhung(user + chu + `<div data-message-item="true" data-message-role="assistant"><div aria-busy="false"><div class="the-video"><button aria-label="Play video" data-pel-click="chat_media_click"><img src="${poster}"><span>0:10</span></button><video preload="none" playsinline muted></video></div></div></div>`);
+  const v = goc.querySelector('.the-video video');
+  const hoi = async () => {
+    if (!v.isConnected || !location.pathname.endsWith('/' + id)) return;
+    let hien = false;
+    try { hien = (await (await fetch('/__da-hien/' + id)).json()).hien; } catch (_) {}
+    if (!hien) { henVe = setTimeout(hoi, 1000); return; }
+    const b = new Blob([new Uint8Array(4096).map((_, i) => (i * 7) % 251)], { type: 'video/mp4' });
+    v.src = URL.createObjectURL(b);
+  };
+  hoi();
+}
+
 async function guiTin(prompt, soFile) {
   const id = Math.random().toString(16).slice(2, 10) + '-' + Date.now().toString(16);
   await fetch('/__gui', { method: 'POST', body: JSON.stringify({ prompt, soFile, thread: id, t0: Date.now() }) });
@@ -244,6 +267,7 @@ async function veThread(id) {
     return;
   }
   const video = /^Tạo 1 video/.test(t.prompt);
+  if (video && /VIDEO_AN/.test(t.prompt)) { veVideoAn(id, t, user, daQua - tre); return; }
   if (/HET_LUOT/.test(t.prompt)) {
     veKhung(user + '<div data-message-item="true" data-message-role="assistant"><div aria-busy="false"><div data-hatch-assistant-message-body="true">Bạn đã hết lượt tạo video trong 24 giờ qua. Vui lòng thử lại sau.</div></div></div>');
     return;
