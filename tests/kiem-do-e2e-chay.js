@@ -133,49 +133,49 @@ module.exports = function e2eKiemDo({ win, LENH, dieuPhoi, taiKhoan }) {
       kiem(wl && !wl.isDestroyed() && !wl.isVisible() && e.trangThai === 'chay', 'bấm X trên cửa sổ luồng chỉ ẩn đi, việc vẫn chạy');
       LENH.dung({ duAn: d.id });
 
-      // 1.8.3 — nhật ký người dùng 11/12/2026: video Muse đã xong nhưng luồng chạy ẩn không thấy (trang chỉ nạp video khi
-      // cửa sổ hiện), Muse trả chữ "…generating the video now" trước khi có video. Trang giả VIDEO_AN: video chỉ có nguồn
-      // khi cửa sổ của chat đã được hiện (bắt sự kiện 'show' của cửa sổ → POST /__da-hien).
-      ghi('-- 5. Video chỉ nạp khi cửa sổ hiện + Muse trả chữ "đang tạo" trước (1.8.3)');
-      const { app, BrowserWindow } = require('electron');
-      const daHienLan = [];
-      const baoHien = (w) => w.on('show', () => {
-        const m = /\/thread\/([^/?#]+)/.exec(w.webContents.getURL());
-        daHienLan.push({ thread: m ? m[1] : '', luc: Date.now(), nhin: w.isFocused() });
-        if (m) net.fetch(`${URL_}/__da-hien`, { method: 'POST', body: JSON.stringify({ thread: m[1] }) }).catch(() => {});
-      });
-      for (const w of BrowserWindow.getAllWindows()) baoHien(w);
-      app.on('browser-window-created', (_, w) => baoHien(w));
+      // 1.8.4 — tệp chẩn đoán Muse thật (11/12/2026): video xong mà app không nhận, vì trong chat KHÔNG có <video> — chỉ ảnh
+      // thu nhỏ + nút "Open animated video <tệp>.mp4"; phải bấm mở mới có video (trình xem). Muse cũng trả chữ
+      // "…generating the video now" trước khi có video. Trang giả VIDEO_MO dựng đúng cấu trúc đó.
+      ghi('-- 5. Video Muse kiểu mới: ảnh thu nhỏ + nút mở, Muse trả chữ "đang tạo" trước (1.8.4)');
+      const { BrowserWindow } = require('electron');
       LENH.dungViec({ ids: [e.id] });   // E (chat "đang tạo" 1 giờ) giữ luồng duy nhất của Muse 2 → dừng riêng E
       LENH.datCaiDat({ choChuGiay: 15 });   // video ×2 = 30 giây < 40 giây Muse trả chữ → trước 1.8.3 bị tính "trả chữ" rồi gửi lại
-      LENH.them({ duAn: d.id, loai: 'video', tyLe: '9:16', prompts: ['cá bơi VIDEO_AN CHU40'] });
-      const f = dieuPhoi.viec.filter((j) => j.duAn === d.id).sort((x, y) => y.so - x.so)[0];
+      const nk = () => LENH.trangThai().nhatKy.map((x) => x.chu);
+      const viecMoi = (p) => { LENH.them({ duAn: d.id, loai: 'video', tyLe: '9:16', prompts: [p] }); return dieuPhoi.viec.filter((j) => j.duAn === d.id).sort((x, y) => y.so - x.so)[0]; };
+      const coVideo = (j, byte) => j.trangThai === 'xong' && /\.mp4$/.test(j.files[0] || '') && fs.existsSync(j.files[0]) && fs.statSync(j.files[0]).size === byte;
+      const f = viecMoi('cá bơi VIDEO_MO CHU40');
       const gui5 = (await daGui()).length;
       LENH.chay({ duAn: d.id });
       await cho(() => f.trangThai === 'xong' || f.trangThai === 'loi', 180000, 'F xong');
-      const nk = () => LENH.trangThai().nhatKy.map((x) => x.chu);
-      ghi(`   F ${f.trangThai} ${f.files[0] || ''} tk=${f.taiKhoan} loi=${f.loi || ''} · hiện: ${daHienLan.map((x) => x.thread).join(',')}`);
-      kiem(f.trangThai === 'xong' && /\.mp4$/.test(f.files[0] || '') && fs.existsSync(f.files[0]), 'F: video chỉ nạp khi cửa sổ hiện → app hiện tạm trang, tải được video, việc Xong');
-      kiem(nk().some((x) => new RegExp(`#${f.so} 👁 .*hiện tạm trang Muse`).test(x)), 'nhật ký ghi "👁 … hiện tạm trang Muse"');
+      ghi(`   F ${f.trangThai} ${f.files[0] || ''} tk=${f.taiKhoan} loi=${f.loi || ''}`);
+      kiem(coVideo(f, 8192), 'F: bấm mở video (nút "Open animated video"), lấy video của trình xem, việc Xong');
       kiem((await daGui()).length === gui5 + 1, 'Muse trả chữ "generating the video now" 40 giây không bị tính là trả chữ → chỉ gửi 1 lần');
-      kiem(daHienLan.length > 0 && daHienLan.every((x) => !x.nhin), 'hiện tạm không lấy tiêu điểm (showInactive)');
-      await ngu(Number(process.env.MUSE_DANH_THUC_MS || 12000) + 1500);
-      const conHien = BrowserWindow.getAllWindows().filter((w) => w !== win && w.isVisible());
-      kiem(conHien.length === 0, `hết giờ hiện tạm → cửa sổ luồng ẩn lại (${conHien.map((w) => w.getTitle()).join(', ') || 'không còn cửa sổ nào hiện'})`);
+      kiem(!BrowserWindow.getAllWindows().some((w) => w !== win && w.isVisible()), 'không cửa sổ nào hiện lên');
       LENH.dung({ duAn: d.id });
 
-      ghi('-- 6. Kiểm chat cũ có video chưa nạp (1.8.3)');
-      LENH.them({ duAn: d.id, loai: 'video', tyLe: '9:16', prompts: ['ngựa phi kiểm ẩn'] });
-      const g = dieuPhoi.viec.filter((j) => j.duAn === d.id).sort((x, y) => y.so - x.so)[0];
-      await guiGia({ prompt: `${tin(g)} VIDEO_AN CHU0`, soFile: 0, thread: 'kiem-an', t0: Date.now() - 60000 });
-      Object.assign(g, { trangThai: 'loi', taiKhoan: tk2.id, thread: `${URL_}/thread/kiem-an`, loi: 'app tắt giữa chừng' });
+      ghi('-- 6. Kiểm chat cũ có video kiểu mới (1.8.4)');
+      const g = viecMoi('ngựa phi kiểm mở');
+      await guiGia({ prompt: `${tin(g)} VIDEO_MO`, soFile: 0, thread: 'kiem-mo', t0: Date.now() - 60000 });
+      Object.assign(g, { trangThai: 'loi', taiKhoan: tk2.id, thread: `${URL_}/thread/kiem-mo`, loi: 'app tắt giữa chừng' });
       dieuPhoi.luu();
       const gui6 = (await daGui()).length;
       LENH.kiemViecDo({ ids: [g.id] });
-      await cho(() => g.trangThai === 'xong' || (!g.dangKiem && g.trangThai !== 'chay' && Date.now() > 0 && (g.kiemSo || 0) > 0), 120000, 'G kiểm xong');
+      await cho(() => g.trangThai === 'xong' || (!g.dangKiem && g.trangThai !== 'chay' && (g.kiemSo || 0) > 0), 120000, 'G kiểm xong');
       ghi(`   G ${g.trangThai} ${g.files[0] || ''} kiemSo=${g.kiemSo || 0}`);
-      kiem(g.trangThai === 'xong' && fs.existsSync(g.files[0] || ''), 'G: kiểm chat cũ — video chưa nạp khi ẩn → hiện tạm trang, tải về, việc Xong');
+      kiem(coVideo(g, 8192), 'G: kiểm chat cũ — video chỉ có nút mở → mở, tải về, việc Xong');
       kiem((await daGui()).length === gui6, 'kiểm chat cũ không gửi prompt nào');
+
+      ghi('-- 7. Muse bỏ qua cú bấm JavaScript → chuột thật; nguồn video không tải được → nút tải ↓ (1.8.4)');
+      await session.fromPartition(`persist:muse-${tk2.id}`).cookies.set({ url: URL_, name: 'muse_that', value: '1' });
+      const h = viecMoi('hươu chạy VIDEO_MO');
+      const i2 = viecMoi('voi đi VIDEO_MO CHITAI');
+      LENH.chay({ duAn: d.id });
+      await cho(() => ['xong', 'loi'].includes(h.trangThai) && ['xong', 'loi'].includes(i2.trangThai), 240000, 'H, I xong');
+      ghi(`   H ${h.trangThai} ${h.files[0] || ''} loi=${h.loi || ''} · I ${i2.trangThai} ${i2.files[0] || ''} loi=${i2.loi || ''}`);
+      kiem(coVideo(h, 8192) && nk().some((x) => new RegExp(`#${h.so} lấy video bằng chuột thật`).test(x)), 'H: Muse bỏ qua cú bấm JavaScript → bấm chuột thật mở video, tải được');
+      kiem(coVideo(i2, 60000) && nk().some((x) => new RegExp(`#${i2.so} lấy video bằng nút tải ↓ của Muse`).test(x)), 'I: nguồn video của trình xem không tải được → bấm nút tải ↓, nhận đúng tệp 60000 byte');
+      await session.fromPartition(`persist:muse-${tk2.id}`).cookies.remove(URL_, 'muse_that');
+      LENH.dung({ duAn: d.id });
     } catch (err) {
       ghi(`  ✘ lỗi kịch bản: ${err.stack}`);
       loi.push(err.message);

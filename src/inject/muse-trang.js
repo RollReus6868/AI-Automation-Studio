@@ -13,7 +13,10 @@
 //                    [data-pel-click="chat_tap_attachment"] + Send ở cấp 3.
 //    tin của Muse    [data-message-role="assistant"]
 //    khung ảnh       [data-testid="hatch-chat-attachment-presentation-image"]
-//    khung video     [data-testid="hatch-chat-attachment-presentation-video"]
+//    khung video     [data-testid="hatch-chat-attachment-presentation-video"]  (1.8.4, đo từ tệp chẩn đoán người dùng
+//                    11/12/2026: KHÔNG có <video> trong chat — chỉ div[role=button][data-hatch-video-wrapper]
+//                    nhãn "Open animated video <tệp>.mp4" chứa ảnh thu nhỏ 498×280 + "Video duration: 0:10";
+//                    video thật chỉ có khi bấm mở → trình xem)
 //    ảnh đang nạp    [data-testid="chat-image-not-found"]  (thoáng qua, KHÔNG phải lỗi)
 //    đang gõ         [aria-label="Assistant is typing"]  hoặc aria-busy
 //  NHÃN aria-label ĐỔI THEO NGÔN NGỮ (máy tiếng Việt: "Nhắn tin", "Gửi"…) → mọi chỗ dò theo
@@ -264,6 +267,81 @@
     }
     return khungVideoDs().filter((k) => !videoCoNguon(k)).length;
   }
+  // ── 1.8.4: video Muse kiểu mới = ảnh thu nhỏ + nút mở (như ảnh); bấm mở → trình xem có <video> thật ──────────
+  /** Nút mở video trong khung: div[data-hatch-video-wrapper] / nút có nhãn "Open … video …". */
+  function nutMoVideo(khung) {
+    if (!khung) return null;
+    return $('[data-hatch-video-wrapper]', khung) ||
+      $$('[role="button"][aria-label],button[aria-label]', khung).find((b) => /video/i.test(nhan(b)) && NHAN.mo.test(nhan(b))) || null;
+  }
+  /** Khung đã có video lấy được: thẻ video có nguồn, hoặc nút mở video (Muse chỉ hiện nút khi video đã xong). */
+  const videoSan = (khung) => !!videoCoNguon(khung) || !!nutMoVideo(khung);
+  /** Tên tệp + cỡ trong nhãn "Open animated video 002-92392ab0-1920x1080.mp4". */
+  function tenVideoKhung(khung) {
+    const m = /([\w.-]+\.(?:mp4|mov|webm|m4v))\s*$/i.exec(nhan(nutMoVideo(khung)));
+    const c = m && /(\d{3,4})x(\d{3,4})/.exec(m[1]);
+    return { ten: m ? m[1] : '', w: c ? +c[1] : 0, h: c ? +c[2] : 0 };
+  }
+  let videoTruoc = new Set();
+  // Trình xem video = hộp thoại / aria-modal, hoặc thẻ video mới. KHÔNG dùng dangXem() của ảnh: ảnh thu nhỏ của video
+  // nằm ngoài khung ảnh, dangXem() coi nó là "trình xem ảnh đang mở" rồi bấm bậy nút góc trên.
+  const hopXem = () => $$('[role="dialog"],[aria-modal="true"]').pop() || null;
+  const dangXemVideo = () => !!hopXem();
+  async function dongVideoXem() {
+    const hop = hopXem();
+    if (!hop) return;
+    const nut = $('[data-pel-click="media_close"]', hop) || $$('button,[role="button"]', hop).find((b) => NHAN.dong.test(nhan(b)));
+    if (nut) bamGiua(nut);
+    else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+    await cho(() => !hopXem(), 1500);
+  }
+  /** Video của trình xem: thẻ <video> (không phải avatar) có nguồn, MỚI sau cú bấm hoặc nằm trong hộp thoại. */
+  function videoTrinhXem() {
+    const hop = $$('[role="dialog"],[aria-modal="true"]').pop();
+    const ds = $$('video').filter((v) => !laVideoAvatar(v) && /^blob:|^https?:/.test(nguonVideo(v)) && (!videoTruoc.has(v) || (hop && hop.contains(v))));
+    ds.sort((a, b) => (b.videoWidth * b.videoHeight) - (a.videoWidth * a.videoHeight));
+    return ds[0] || null;
+  }
+  /** Tải video của trình xem → file, hoặc ném lỗi (nguồn không tải được: luong.js dùng nút tải ↓). */
+  async function fileVideo(v, khung, han, cachLay) {
+    const b = await taiBlob(nguonVideo(v), han);
+    if (!b || b.size < 1000 || /text|html|json/.test(b.type || '')) throw new Error(`nguồn video không tải được (${b ? `${b.size} byte ${b.type || ''}` : 'rỗng'})`);
+    const tv = tenVideoKhung(khung);
+    return { loai: 'video', mime: /^video\//.test(b.type || '') ? b.type : 'video/mp4', w: v.videoWidth || tv.w, h: v.videoHeight || tv.h, ten: tv.ten, cachLay, b64: await blobSangB64(b) };
+  }
+  /** Mở video thứ k bằng JavaScript (pointer + click) → chờ video trình xem. → {moDuoc, v} */
+  async function moVideo(k, choMs) {
+    const khung = khungVideoDs()[k], nut = nutMoVideo(khung);
+    if (!nut) return { moDuoc: false };
+    if (dangXemVideo()) await dongVideoXem();
+    videoTruoc = new Set($$('video'));
+    try { nut.scrollIntoView({ block: 'center' }); } catch (_) {}
+    bam(nut);
+    const v = await cho(videoTrinhXem, choMs || 6000, 300);
+    return { moDuoc: !!v || dangXemVideo(), v, khung };
+  }
+  /** Toạ độ nút mở video thứ k (cuộn tới, ghi nhớ video đang có) — luong.js bấm CHUỘT THẬT. */
+  async function diemVideo(k) {
+    if (dangXemVideo()) await dongVideoXem();
+    const nut = nutMoVideo(khungVideoDs()[k]);
+    if (!nut) return null;
+    videoTruoc = new Set($$('video'));
+    nut.scrollIntoView({ block: 'center' });
+    await ngu(300);
+    const d = giua(nut);
+    return d.x > 0 && d.y > 0 && d.x < innerWidth && d.y < innerHeight ? { x: d.x, y: d.y } : null;
+  }
+  /** Sau cú bấm (chuột thật / mở lại cho nút tải): chờ video trình xem, tải. → {moDuoc, file?, loi?, chanDoan?} (không đóng). */
+  async function layVideoXem(p) {
+    const khung = khungVideoDs()[p.k];
+    const v = await cho(videoTrinhXem, p.choMs || 8000, 300);
+    const moDuoc = !!v || dangXemVideo();
+    if (!v) return { moDuoc, chanDoan: chanDoanVideo() };
+    try { return { moDuoc, file: await fileVideo(v, khung, p.hanMs, p.cachLay || 'trinh-xem') }; } catch (e) { return { moDuoc, loi: e.message, chanDoan: chanDoanVideo() }; }
+  }
+  /** Mở lại video thứ k bằng JavaScript và GIỮ trình xem mở (để luong.js bấm nút tải ↓). */
+  async function moVideoGiu(k) { const r = await moVideo(k, 6000); return { moDuoc: r.moDuoc }; }
+
   /** Chẩn đoán video: thẻ video, ảnh, nút và 3 tin cuối của Muse (định dạng như chanDoanAnh để main.js lưu chung). */
   function chanDoanVideo() {
     const cat = (x) => String(x || '').replace(/(https?:\/\/[^\s"']{60})[^\s"']+/g, '$1…').replace(/data:[^"']{40}[^"']*/g, 'data:…');
@@ -273,7 +351,8 @@
     const nut = $$('[data-message-role="assistant"] button, [data-message-role="assistant"] [role="button"]').slice(0, 40)
       .map((b) => `${b.tagName} "${nhan(b)}" pel=${b.getAttribute('data-pel-click') || ''} testid=${b.getAttribute('data-testid') || ''}`);
     const tin = tinMuse().slice(-3).map((m) => m.outerHTML).join('\n<hr>\n');
-    return { url: location.href, anh, nut, khung: cat(tin).slice(0, 120000), lop: '' };
+    const hop = $$('[role="dialog"],[aria-modal="true"]').pop();
+    return { url: location.href, anh, nut, khung: cat(tin).slice(0, 120000), lop: cat(hop && hop.outerHTML).slice(0, 60000) };
   }
 
   /** Tình hình chat hiện tại: Muse đã trả ảnh/video chưa, hay đang gõ, hay trả chữ. */
@@ -288,7 +367,7 @@
       soKhungAnh: khungAnh.length,
       soKhungVideo: khungVideo.length,
       soAnh: khungAnh.filter(anhSanSang).length,
-      soVideo: khungVideo.filter(videoCoNguon).length,
+      soVideo: khungVideo.filter(videoSan).length,   // 1.8.4: có nguồn HOẶC có nút mở video (Muse kiểu mới)
       dangNap: $$('[data-testid="chat-image-not-found"]').length,
       dangGo: $$('[aria-label]').some((e) => NHAN.dangGo.test(nhan(e))) ||
         ms.some((m) => m.querySelector('[aria-busy="true"]')),
@@ -409,7 +488,8 @@
   const dangXem = () => !!anhTrinhXem() || !!$$('[role="dialog"],[aria-modal="true"]').length;
   /** Nút của trình xem: 'dong' (✕) / 'tai' (↓ tải về). Theo nhãn, không có nhãn thì theo vị trí góc trên. */
   function nutTrinhXem(loai) {
-    const lop = lopTrinhXem(anhTrinhXem());
+    // 1.8.4: trình xem VIDEO có thể không có ảnh lớn → lấy hộp thoại đang mở trước.
+    const lop = lopTrinhXem(anhTrinhXem()) || $$('[role="dialog"],[aria-modal="true"]').pop() || null;
     const ds = $$('button,[role="button"],a[download],a[href]', lop || document).filter((b) => hienTich(b) > 0 && !b.closest('[role="log"]') && !b.closest(KHUNG_ANH));
     const chu = (b) => `${nhan(b)} ${b.getAttribute('title') || ''} ${b.getAttribute('data-testid') || ''} ${b.hasAttribute('download') ? 'download' : ''}`;
     const re = loai === 'tai' ? /download|tải( xuống| về)?|save/i : /^\s*(close|đóng|dismiss)|close/i;
@@ -547,9 +627,22 @@
         if (moXem) await dongTrinhXem();
       }
     }
-    for (const khung of khungVideoDs()) {
+    const dsVideo = khungVideoDs();
+    for (let k = 0; k < dsVideo.length; k++) {
+      const khung = dsVideo[k];
       const v = videoCoNguon(khung);
-      if (!v) continue;
+      if (!v) {
+        // 1.8.4: Muse kiểu mới — chỉ có ảnh thu nhỏ + nút mở. Bấm mở (JavaScript) → tải video của trình xem → đóng.
+        // Không mở được → luong.js bấm chuột thật (canChuotThat); mở được mà nguồn không tải được → nút tải ↓ (canNutTai).
+        if (!nutMoVideo(khung)) continue;
+        const tv = tenVideoKhung(khung);
+        const m = await moVideo(k, 6000);
+        let f = null, loiLay = '';
+        if (m.v) { try { f = await fileVideo(m.v, khung, han, 'trinh-xem'); } catch (e) { loiLay = e.message; } }
+        if (dangXemVideo()) await dongVideoXem();
+        ra.push(f || { loai: 'video', chiSo: k, ten: tv.ten, w: tv.w, h: tv.h, canChuotThat: !m.moDuoc, canNutTai: m.moDuoc, loiLay });
+        continue;
+      }
       const b = await taiBlob(nguonVideo(v), han);
       ra.push({ loai: 'video', mime: b.type || 'video/mp4', w: v.videoWidth || 0, h: v.videoHeight || 0, b64: await blobSangB64(b) });
     }
@@ -848,6 +941,17 @@
     return { ok: true, da, conLai: hangChat().length };
   }
 
-  window.__muse = { phienBan: 1, trangThai, gui, ketQua, layFile, napVideo, chanDoanVideo, diemAnh, layAnhXem, diemNutXem, docAnhTai, chanDoanAnh, hanMuc, xoaChatDangMo, xoaNhieuChat, diemXoa, chanDoanXoa: () => chanDoanXoa() };
+  // Nút trong trình xem video: 'tai' = nút tải ↓ (media_download), 'dong' = nút đóng (media_close). Hộp đã đóng → {daDong}.
+  function diemNutVideo(loai) {
+    const hop = hopXem();
+    if (loai === 'dong' && !hop) return { daDong: true };
+    if (!hop) return null;
+    const n = (loai === 'tai' ? $('[data-pel-click="media_download"]', hop) : $('[data-pel-click="media_close"]', hop)) ||
+      $$('button,[role="button"],a[download]', hop).find((b) => (loai === 'tai' ? /download|tải/i : NHAN.dong).test(`${nhan(b)} ${b.hasAttribute('download') ? 'download' : ''}`));
+    return n ? giua(n) : null;
+  }
+
+  window.__muse = { phienBan: 1, trangThai, gui, ketQua, layFile, napVideo, chanDoanVideo, diemVideo, layVideoXem, moVideoGiu,
+    diemNutVideo, diemAnh, layAnhXem, diemNutXem, docAnhTai, chanDoanAnh, hanMuc, xoaChatDangMo, xoaNhieuChat, diemXoa, chanDoanXoa: () => chanDoanXoa() };
 })();
 undefined;

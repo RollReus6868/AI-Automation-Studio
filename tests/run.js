@@ -5429,6 +5429,65 @@ test('1.8.3 trang Muse: video nhận ở mọi tin của Muse (bỏ video avatar
   assert.ok(/danhThuc: \(ms\) => danhThucCuaSo\(w, ms\)/.test(main));
 });
 
+console.log('\n── 1.8.4 ─────────────────────────────────────');
+test('1.8.4 luồng Muse: video kiểu mới (ảnh thu nhỏ + nút "Open animated video") — mở bằng chuột thật, hoặc nút tải ↓ của trình xem; hỏng thì ghi chẩn đoán', () => {
+  const { execFileSync } = require('child_process');
+  const ma = `
+    const { Luong } = require(${JSON.stringify(path.join(__dirname, '../src/main/luong'))});
+    const cach = process.argv[1];
+    const goi = [], bam = [];
+    const wc = { isDestroyed: () => false, loadURL: () => Promise.resolve(),
+      debugger: { isAttached: () => true, sendCommand: async (m, o) => { if (o && o.type === 'mousePressed') bam.push(o.x + ',' + o.y); return {}; } },
+      executeJavaScript: (c) => {
+        const ten = (c.match(/__muse\\.(\\w+)/) || [])[1]; if (ten) goi.push(ten);
+        if (/phienBan/.test(c)) return Promise.resolve(true);
+        if (/trangThai\\(\\)/.test(c)) return Promise.resolve({ coONhap: true });
+        if (/gui\\(/.test(c)) return Promise.resolve({ ok: true, thread: 'https://muse/thread/1' });
+        if (/ketQua\\(\\)/.test(c)) return Promise.resolve({ soAnh: 0, soKhungAnh: 0, soKhungVideo: 1, soVideo: 1, dangGo: false, soTinMuse: 2, chu: '', chuCuoi: '0:10' });
+        if (/layFile/.test(c)) return Promise.resolve([{ loai: 'video', chiSo: 0, ten: '002-ab-1920x1080.mp4', w: 1920, h: 1080,
+          canChuotThat: cach !== 'tai', canNutTai: cach === 'tai' }]);
+        if (/diemVideo/.test(c)) return Promise.resolve({ x: 100, y: 200 });
+        if (/layVideoXem/.test(c)) return Promise.resolve(cach === 'chuot' ? { moDuoc: true, file: { loai: 'video', mime: 'video/mp4', cachLay: 'chuot-that', b64: 'QUFB' } } : { moDuoc: false, chanDoan: { url: 'x' } });
+        if (/moVideoGiu/.test(c)) return Promise.resolve({ moDuoc: true });
+        if (/diemNutVideo\\('tai'\\)/.test(c)) return Promise.resolve({ x: 900, y: 40 });
+        if (/diemNutVideo\\('dong'\\)/.test(c)) return Promise.resolve({ daDong: true });
+        if (/chanDoanVideo/.test(c)) return Promise.resolve({ url: 'x', anh: [], nut: [], khung: '' });
+        return Promise.resolve(0);
+      } };
+    const nk = [], cd = [];
+    const l = new Luong({ id: 'L', wc, nguon: '', goc: 'https://muse', log: (m, x) => nk.push(x),
+      choTai: () => ({ hua: Promise.resolve({ ok: true, duongDan: '/tam/v.mp4', mime: 'video/mp4' }), huy: () => {} }),
+      docB64: () => 'A'.repeat(4000), luuChanDoan: (ten) => { cd.push(ten); return '/cd/' + ten + '.html'; } });
+    l.chay({ so: 7, loai: 'video' }, { tinNhan: 'x', choToiDaGiay: 30, choChuGiay: 1, choGui: async () => {}, capNhat: () => {} })
+      .then((r) => { console.log(JSON.stringify({ r: { ok: r.ok, loi: r.loi, giuThread: r.giuThread, files: (r.files || []).map((f) => ({ cachLay: f.cachLay, n: f.b64.length })) }, goi, bam, nk, cd })); process.exit(0); });
+    setTimeout(() => { console.log(JSON.stringify({ r: 'TREO', goi, bam, nk, cd })); process.exit(0); }, 90000);`;
+  const chay = (cach) => JSON.parse(execFileSync(process.execPath, ['-e', ma, cach], { encoding: 'utf8' }).trim().split('\n').pop());
+  const a = chay('chuot');
+  assert.ok(a.r.ok && a.r.files.length === 1 && a.r.files[0].cachLay === 'chuot-that', JSON.stringify(a));
+  assert.ok(a.bam.includes('100,200') && a.goi.includes('layVideoXem'), JSON.stringify(a));
+  assert.ok(a.nk.some((x) => /#7 lấy video bằng chuột thật .*002-ab-1920x1080\.mp4/.test(x)), a.nk.join('\n'));
+  const b = chay('tai');
+  assert.ok(b.r.ok && b.r.files[0].cachLay === 'nut-tai' && b.r.files[0].n === 4000 && b.bam.includes('900,40') && b.goi.includes('moVideoGiu'), JSON.stringify(b));
+  assert.ok(b.nk.some((x) => /#7 lấy video bằng nút tải ↓ của Muse/.test(x)), b.nk.join('\n'));
+  // Chuột thật không mở được trình xem → không tải nút ↓ (không có trình xem), ghi chẩn đoán, giữ chat (không gửi lại prompt).
+  const c = chay('hong');
+  assert.ok(!c.r.ok && c.r.giuThread && /không lấy được file/.test(c.r.loi), JSON.stringify(c.r));
+  assert.ok(c.cd.some((x) => /^video-khong-mo-7$/.test(x)) && c.nk.some((x) => /#7 Muse đã có video \(002-ab-1920x1080\.mp4\) nhưng chưa lấy được/.test(x)), JSON.stringify(c));
+  assert.ok(!c.bam.includes('900,40'), 'không bấm nút tải khi trình xem chưa mở');
+});
+test('1.8.4 trang Muse: khung video có nút mở (data-hatch-video-wrapper) tính là ĐÃ CÓ video dù chưa có <video>; layFile mở trình xem', () => {
+  const m = docNguon('src/inject/muse-trang.js');
+  assert.ok(/\$\('\[data-hatch-video-wrapper\]', khung\)/.test(m), 'nút mở video theo data-hatch-video-wrapper');
+  assert.ok(/const videoSan = \(khung\) => !!videoCoNguon\(khung\) \|\| !!nutMoVideo\(khung\);/.test(m));
+  assert.ok(/soVideo: khungVideo\.filter\(videoSan\)\.length/.test(m), 'ketQua: soVideo đếm cả khung có nút mở');
+  const lf = m.slice(m.indexOf('async function layFile('));
+  assert.ok(/await moVideo\(k, 6000\)/.test(lf) && /canChuotThat: !m\.moDuoc, canNutTai: m\.moDuoc/.test(lf));
+  assert.ok(/window\.__muse = \{[^}]*diemVideo, layVideoXem, moVideoGiu,\s*diemNutVideo,/.test(m));
+  const l = docNguon('src/main/luong.js');
+  assert.ok(/if \(dung\[i\]\.loai !== 'video' \|\| dung\[i\]\.b64\) continue;\n\s*const tot = await this\.videoDayDu\(job, dung\[i\]\)/.test(l));
+  assert.ok(/dung = dung\.filter\(\(f\) => f\.b64\);/.test(l));
+});
+
 Promise.all(choAsync).then(() => {
   console.log('\n──────────────────────────────────────────────');
   console.log(`KẾT QUẢ: ${pass}/${pass + loi.length} PASS`);
