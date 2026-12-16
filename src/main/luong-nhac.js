@@ -2,9 +2,12 @@
 // ============================================================================
 //  luong-nhac.js — MỘT LUỒNG FLOW MUSIC = một trang flowmusic.app chạy ngầm (cửa sổ ẩn, tắt tiếng)
 //  của một tài khoản Google (dùng chung phiên đăng nhập với tài khoản Google Flow cùng tên).
-//  Mỗi việc: mở trang chủ (= phiên chat mới) → dán prompt NGUYÊN VĂN → Gửi → chờ Producer tạo xong
-//  (thường 2 bài A/B) → trong 2 bài đầu lấy bài DÀI HƠN → tải MP3 bằng menu của chính trang
-//  (More options → Download → MP3).
+//  Mỗi việc: mở PHIÊN MỚI (/session?t=true — đúng địa chỉ nút "New session" của trang) → dán prompt NGUYÊN VĂN
+//  → Gửi → chờ Producer tạo xong (thường 2 bài A/B) → trong 2 bài MỚI (không có trên trang trước khi gửi, chưa lưu
+//  cho việc khác) lấy bài DÀI HƠN → tải MP3 bằng menu của chính trang (More options → Download → MP3).
+//  1.8.5 (nhật ký người dùng 16/12/2026): trang chủ "/" của tài khoản đã đăng nhập giờ tự mở lại phiên GẦN NHẤT →
+//  13 việc cùng rơi vào một phiên cũ có sẵn 20 bài, app lấy ngay bài cũ "Stone Stairway" cho cả 13 việc và rời trang
+//  sau vài giây (Producer chưa kịp tạo gì). Trang vẫn ở phiên cũ → không gửi.
 //  Producer chỉ trả lời bằng chữ (hỏi lại) → nhắn thêm MỘT lần "tạo bài luôn" trong cùng phiên.
 //  Trang báo hết credit / chạm giới hạn → trả {hetLuot}: điều phối cho tài khoản nghỉ, bài sang
 //  tài khoản dự phòng. Tải hỏng → mở lại đúng phiên đó, tải lại bài đó (không gửi lại prompt).
@@ -16,6 +19,7 @@ const LANG_IM_MS = 15000;          // gửi xong chừng này mà trang đứng 
 const CHO_TAI_MS = 120000;         // bấm MP3 → trang tải file về (blob) — thường vài giây
 const SO_LAN_TAI = 3;
 const NHAC_LAI = 'Please create the song now from my description above, without asking any more questions.';
+const CHO_PHIEN_MOI_MS = 12000;    // trang tự vào phiên cũ → bấm "New session" rồi chờ chừng này cho trang về phiên trống
 
 function mmss(giay) { const g = Math.round(giay || 0); return `${Math.floor(g / 60)}:${String(g % 60).padStart(2, '0')}`; }
 
@@ -71,6 +75,31 @@ class LuongNhac {
 
   /** Địa chỉ trang phiên <id> (cùng gốc với trang chủ đã cấu hình: https://www.flowmusic.app/session/<id>). */
   urlPhien(id) { try { return new URL(`session/${id}`, this.url).href; } catch (_) { return `https://www.flowmusic.app/session/${id}`; } }
+  /** Địa chỉ PHIÊN MỚI — đúng chỗ nút "New session" của trang dẫn tới (router.push("/session?t=true")). */
+  urlMoi() { try { return new URL('session?t=true', this.url).href; } catch (_) { return 'https://www.flowmusic.app/session?t=true'; } }
+
+  /** Mở phiên chat trống. Trang tự vào phiên cũ (có id) → bấm "New session"; vẫn không được → {loi}. */
+  async _moPhienMoi(huyLuc) {
+    await this.moTrang(this.urlMoi());
+    let tt = await this._choTrang(huyLuc);
+    if (tt.dung || tt.canDangNhap || !tt.coO) return tt;
+    // Trang có thể chuyển địa chỉ ngay sau khi hiện ô chat → chờ đứng yên một chút rồi đọc lại.
+    if (!(await this.ngu(1500, huyLuc))) return { dung: true };
+    tt = (await this.goi('window.__fmusic.trangThai()', 5000).catch(() => null)) || tt;
+    if (!tt.phien) return tt;
+    const cu = tt.phien;
+    this.log('warning', `[${this.id}] Flow Music tự mở lại phiên cũ ${cu.slice(0, 8)} — bấm "New session"`);
+    await this.goi('window.__fmusic.moPhienMoi()', 10000).catch(() => null);
+    for (const het = Date.now() + CHO_PHIEN_MOI_MS; Date.now() < het;) {
+      if (!(await this.ngu(500, huyLuc))) return { dung: true };
+      const t = await this.goi('window.__fmusic.trangThai()', 5000).catch(() => null);
+      if (t && t.coO && !t.phien) return t;
+    }
+    return { ...tt, loi: `Flow Music không mở được phiên mới (trang tự vào phiên cũ ${cu.slice(0, 8)}) — không gửi vào phiên cũ để khỏi lấy nhầm bài có sẵn` };
+  }
+
+  /** Id các bài đã lưu cho việc KHÁC (điều phối truyền vào) — không bao giờ lưu một bài cho hai việc. */
+  _daLay(ctx) { try { return new Set(ctx.baiDaLay ? ctx.baiDaLay() : []); } catch (_) { return new Set(); } }
 
   async chay(job, ctx) {
     this.viec = job;
@@ -97,6 +126,7 @@ class LuongNhac {
 
   async _chay(job, ctx, huyLuc) {
     const tk = this.taiKhoan.id;
+    let truoc = new Set();
     let phien = job.nhacPhien && job.nhacPhien.tk === tk && job.nhacPhien.url ? job.nhacPhien : null;
     let chon = phien && phien.chon ? phien.chon : null;
 
@@ -110,13 +140,17 @@ class LuongNhac {
       if (tt.canDangNhap) return { ok: false, canDangNhap: true, loi: 'Tài khoản chưa đăng nhập Flow Music' };
     } else {
       ctx.capNhat({ buoc: 'Đang mở Flow Music' });
-      await this.moTrang(this.url);
-      const tt = await this._choTrang(huyLuc);
+      const tt = await this._moPhienMoi(huyLuc);
       if (tt.dung) return { ok: false, dung: true };
       if (tt.canDangNhap) return { ok: false, canDangNhap: true, loi: 'Tài khoản chưa đăng nhập Flow Music (đăng nhập Google ở tài khoản Flow cùng tên)' };
       if (!tt.coO) return { ok: false, loi: 'Không mở được Flow Music (không thấy ô chat)' };
+      if (tt.loi) return { ok: false, loi: tt.loi };
       await ctx.choGui();
       if (this.huy !== huyLuc) return { ok: false, dung: true };
+      // Bài đang có trên trang TRƯỚC khi gửi (thư viện, phiên cũ) không bao giờ là bài của việc này.
+      const t0 = await this.goi('window.__fmusic.tinhTrang()', 5000).catch(() => null);
+      truoc = new Set(((t0 && t0.the) || []).map((b) => b.id));
+      const phienTruoc = (t0 && t0.phien) || '';
       ctx.capNhat({ buoc: 'Đang gửi prompt' });
       const g = await this.goi(`window.__fmusic.gui(${JSON.stringify(String(job.prompt))})`);
       if (!g || !g.ok) return { ok: false, loi: `Không gửi được prompt lên Flow Music (${g ? g.loi : '?'})` };
@@ -125,7 +159,7 @@ class LuongNhac {
       for (const het = Date.now() + CHO_PHIEN_MS; Date.now() < het && !id;) {
         if (!(await this.ngu(500, huyLuc))) return { ok: false, dung: true };
         const t = await this.goi('window.__fmusic.trangThai()', 5000).catch(() => null);
-        id = t && t.phien;
+        id = t && t.phien !== phienTruoc ? t.phien : '';
       }
       if (!id) {
         const t = await this.goi(`window.__fmusic.tinhTrang(${JSON.stringify(String(job.prompt))})`, 5000).catch(() => null);
@@ -140,7 +174,7 @@ class LuongNhac {
 
     if (!chon) {
       ctx.capNhat({ buoc: 'Flow Music đang tạo nhạc' });
-      const kq = await this._choBai(job, ctx, huyLuc, phien);
+      const kq = await this._choBai(job, ctx, huyLuc, phien, truoc);
       if (!kq.ok) return kq;
       const bai = kq.the.slice(0, 2);
       const giay = await this.goi(`window.__fmusic.thoiLuong(${JSON.stringify(bai.map((b) => b.id))})`, 40000).catch(() => ({}));
@@ -153,6 +187,10 @@ class LuongNhac {
       this.log('info', `[${this.id}] #${job.so}: Flow Music tạo xong ${kq.the.length} bài — chọn "${chon.ten}"${chon.ghiChu ? ` (${chon.ghiChu})` : ''}`);
     }
     await this.goi('window.__fmusic.dungPhat()', 5000).catch(() => {});
+    if (this._daLay(ctx).has(chon.id)) {
+      ctx.capNhat({ nhacPhien: null });
+      return { ok: false, loi: `Bài "${chon.ten}" đã lưu cho một việc nhạc khác — không lưu trùng; việc này sẽ tạo lại ở phiên mới` };
+    }
 
     // Tải MP3 bằng menu của trang; hỏng thì mở lại phiên và tải lại ĐÚNG bài đó.
     ctx.capNhat({ buoc: 'Đang tải về' });
@@ -178,13 +216,15 @@ class LuongNhac {
   }
 
   /** Chờ Producer tạo xong. {ok:true, the:[{id, ten}]} hoặc lỗi / hết lượt. */
-  async _choBai(job, ctx, huyLuc, phien) {
+  async _choBai(job, ctx, huyLuc, phien, truoc) {
     const batDau = Date.now();
+    const bo = new Set([...(truoc || []), ...this._daLay(ctx)]);   // chỉ nhận bài MỚI của lần gửi này
     let imTu = 0, daNhac = false, lanCuoiPt = '';
     for (const het = Date.now() + ctx.choToiDaGiay * 1000; Date.now() < het;) {
       if (!(await this.ngu(3000, huyLuc))) return { ok: false, dung: true };
       const t = await this.goi(`window.__fmusic.tinhTrang(${JSON.stringify(String(job.prompt))})`, 10000).catch(() => null);
       if (!t) { await this.moTrang(phien.url); continue; }   // trang sập / đứng → mở lại đúng phiên
+      t.the = t.the.filter((b) => !bo.has(b.id));
       if (t.the.length && !t.dangTao.length && !t.ban) return { ok: true, the: t.the };
       if (t.dangTao.length) {
         const pt = t.dangTao.map((x) => (x.pt === null ? '…' : `${x.pt}%`)).join(' · ');

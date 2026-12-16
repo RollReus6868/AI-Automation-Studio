@@ -17,6 +17,8 @@
 //   - Thời lượng bài không ghi trên thẻ: đọc metadata file nghe thử mà chính trang phát
 //     (storage.googleapis.com/producer-app-public/clips/<id>.m4a).
 //   - Đã đăng nhập: thanh bên có button[aria-label="Settings menu"] (menu ghi "<n> credits").
+//   - 1.8.5 (đọc mã trang 17/12/2026): trang chủ "/" của tài khoản đã đăng nhập mở lại phiên gần nhất; nút "New session"
+//     ([data-mono-new-session]) đưa tới /session?t=true = phiên trống, gửi xong trang thay địa chỉ bằng /session/<id>.
 // ============================================================================
 (function () {
   if (window.__fmusic && window.__fmusic.phienBan === 1) return;
@@ -37,6 +39,7 @@
     dangTao: /^(generating|đang tạo)\b/i,
     taiVe: /^(download|tải xuống|tải về)$/i,
     mp3: /^mp3$/i,
+    phienMoi: /^(new session|new chat|phiên mới|cuộc trò chuyện mới)$/i,
     // Producer trả lời "hết credit / chạm giới hạn" thay vì tạo bài (chưa thấy câu thật — đoán rộng, VI/EN).
     hetLuot: /(out of|not enough|no more|insufficient|run out of|ran out of|used (up )?all( of)?( your)?)\s+(daily\s+)?credits?|credits? (left|remaining)\s*:?\s*0\b|(daily|generation|usage) limit|limit reached|reached (your|the) (daily )?(limit|quota)|upgrade (your plan )?to (keep|continue)|hết credit|không đủ credit|hết lượt|đã đạt giới hạn/i
   };
@@ -194,6 +197,15 @@
       }
       if (!mp3) return { ok: false, loi: 'menu-download-khong-co-mp3', menu: mucMenu().map(chu).slice(0, 20) };
       mp3.click();
+      return { ok: true };
+    },
+
+    /** Bấm nút "New session" của thanh bên (data-mono-new-session, nhãn "New session") — trang tự vào phiên cũ. */
+    moPhienMoi() {
+      const nut = $$('[data-mono-new-session]').find(nhinThay) ||
+        $$('a, button, [role="button"]').find((b) => nhinThay(b) && NHAN.phienMoi.test(String(b.getAttribute('aria-label') || chu(b)).trim()));
+      if (!nut) return { ok: false, loi: 'khong-thay-nut-new-session' };
+      bam(nut);
       return { ok: true };
     },
 

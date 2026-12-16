@@ -12,6 +12,8 @@
   "More options for <tên>". Menu (Radix): mở ở pointerdown, mục Download có menu con (ArrowRight) với
   Download video / Get stems / M4A / MP3 / WAV; bấm MP3 → fetch tải về → blob → <a download="<tên>.mp3">.
   Đã đăng nhập: thanh bên có button[aria-label="Settings menu"]. Máy chủ giả: tests/e2e.js (/__fm/…).
+  1.8.5: nút "New session" ([data-mono-new-session]) → /session?t=true (phiên trống). Máy chủ bật veCu → trang chủ "/"
+  tự chuyển vào phiên gần nhất của tài khoản (có sẵn bài cũ) như trang thật 16/12/2026; veCu 2 → cả /session cũng vậy.
 -->
 <style>
   body { font-family: sans-serif; background: #141414; color: #eee; margin: 0; display: flex; min-height: 100vh; }
@@ -26,7 +28,7 @@
 <body>
 <nav>
   <a href="/fmusic/">Flow Music</a>
-  <button type="button" aria-label="New session" id="moi">New session</button>
+  <button type="button" data-mono-new-session="true" id="moi"><span>New session</span></button>
   <div id="tk"></div>
 </nav>
 <main>
@@ -150,10 +152,19 @@
     document.body.appendChild(a); a.click(); a.remove();
     $('#toast').textContent = 'Success · Downloaded ' + ten + '.mp3';
   });
-  $('#moi').addEventListener('click', () => { location.href = '/fmusic/'; });
+  $('#moi').addEventListener('click', () => { location.href = '/fmusic/session?t=true'; });
   window.addEventListener('popstate', hoi);
   veNut();
-  hoi();
+  // Tài khoản đã đăng nhập: máy chủ bảo vào phiên cũ thì đổi địa chỉ sang phiên đó TRƯỚC khi hiện ô chat.
+  if (tk && !phienId()) {
+    $('#soan').hidden = true;
+    const goc = /^\/fmusic\/?$/.test(location.pathname) ? '1' : '0';
+    fetch('/__fm/vao?tk=' + encodeURIComponent(tk) + '&goc=' + goc).then((r) => r.json()).catch(() => ({})).then((r) => {
+      if (r && r.phien) history.replaceState({}, '', '/fmusic/session/' + r.phien);
+      $('#soan').hidden = false;
+      hoi();
+    });
+  } else hoi();
 })();
 </script>
 </body>

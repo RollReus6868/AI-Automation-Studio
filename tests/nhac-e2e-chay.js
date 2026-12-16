@@ -141,6 +141,42 @@ module.exports = function e2eNhac({ win, app, LENH, dieuPhoi, taiKhoan }) {
       kiem(v4[0] && v4[0].trangThai === 'xong' && fs.existsSync(v4[0].files[0] || ''), 'tải được ở lần sau');
       kiem(nk4.some((x) => /tải lại bài này \(lần 2\/3\), không gửi lại prompt/.test(x)), 'nhật ký: tải lại đúng bài, không gửi lại prompt');
 
+      // 4b) 1.8.5 — trang chủ tự mở lại phiên gần nhất (có sẵn bài cũ): mỗi việc vẫn một phiên MỚI, lấy bài MỚI, không trùng.
+      ghi('-- 4b. Trang chủ tự vào phiên cũ → vẫn mở phiên mới, mỗi việc một bài khác nhau');
+      await cauHinh({ veCu: 1 });
+      const g5 = await fmGhi();
+      nk = LENH.trangThai().nhatKy.length;
+      const p5 = ['cello buồn D minor 72 bpm', 'kèn horn hành trình F major', 'trống trận chiến 100 bpm'];
+      LENH.them({ duAn: 'mac-dinh', loai: 'nhac', prompts: p5, chay: true });
+      const v5 = viec().filter((j) => p5.includes(j.prompt));
+      await cho(xongHet(v5), 150000, 'bài mục 4b xong');
+      inViec(v5);
+      dongNhatKy(nk);
+      const g5b = await fmGhi(), gui5 = g5b.gui.slice(g5.gui.length), tai5 = g5b.tai.slice(g5.tai.length);
+      kiem(v5.length === 3 && v5.every((j) => j.trangThai === 'xong'), 'cả 3 việc xong');
+      kiem(gui5.length === 3 && gui5.every((g) => g.moi) && new Set(gui5.map((g) => g.phien)).size === 3,
+        `mỗi prompt gửi ở một phiên MỚI, không vào phiên cũ (${JSON.stringify(gui5.map((g) => [g.phien, g.moi]))})`);
+      const b5 = v5.map((j) => (fs.existsSync(j.files[0] || '') ? docBai(j.files[0]) : null));
+      kiem(b5.every(Boolean) && new Set(b5.map((b) => b.id)).size === 3, `3 file là 3 bài KHÁC nhau (${b5.map((b) => b && b.id).join(', ')})`);
+      kiem(v5.every((j, k) => b5[k] && gui5.some((g) => g.prompt === j.prompt && b5[k].id.startsWith(`${g.phien}-`))),
+        'mỗi file là bài của đúng phiên đã gửi prompt của việc đó');
+      kiem(tai5.length === 3, `tải đúng 3 lần (${tai5.map((t) => t.id).join(', ')})`);
+      // Trang vẫn ở phiên cũ cả khi mở /session (veCu 2) → KHÔNG gửi vào phiên cũ, báo lỗi rõ.
+      await cauHinh({ veCu: 2 });
+      const g6 = await fmGhi();
+      nk = LENH.trangThai().nhatKy.length;
+      LENH.them({ duAn: 'mac-dinh', loai: 'nhac', prompts: ['sáo trúc buổi sớm'], chay: true });
+      const v6 = viec().filter((j) => j.prompt === 'sáo trúc buổi sớm');
+      await cho(() => v6.length && v6.every((j) => j.trangThai === 'loi' || j.trangThai === 'xong' || /không mở được phiên mới/.test(j.loi || '')), 90000, 'bài mục 4b-2 dừng');
+      inViec(v6);
+      dongNhatKy(nk);
+      const gui6 = (await fmGhi()).gui.slice(g6.gui.length);
+      kiem(!gui6.length, `không gửi prompt vào phiên cũ (${gui6.length} lần gửi)`);
+      kiem(LENH.trangThai().nhatKy.slice(nk).some((d) => /không mở được phiên mới \(trang tự vào phiên cũ ph\d+\)/.test(d.chu)) && v6[0].trangThai !== 'xong',
+        'việc báo "không mở được phiên mới", không lấy bài cũ');
+      await LENH.dungViec({ ids: v6.map((j) => j.id) });
+      await cauHinh({ veCu: 0 });
+
       // 5) Kiểm tra "Flow 1" (Flow Music) = bỏ mốc hết lượt.
       ghi('-- 5. Kiểm tra bỏ mốc hết lượt');
       await cauHinh({ hetCredit: [] });
