@@ -1,4 +1,12 @@
-# AI Automation Studio 1.8.4
+# AI Automation Studio 1.8.5
+
+- **Sửa: Tạo nhạc Flow Music chỉ ra một bài, các số sau đều là bài đó; vào tài khoản Flow Music cũng không thấy bài mới.** Flow Music đã đổi: khi tài khoản đã đăng nhập, trang chủ giờ tự mở lại phiên chat **gần nhất**. App mở trang chủ để có phiên mới như trước, nên cả 13 việc rơi vào cùng một phiên cũ có sẵn 20 bài. App tưởng bài cũ "Stone Stairway" là bài vừa tạo, tải nó về cho mọi số (001–013.mp3 cùng một bài), rồi rời trang sau vài giây trước khi Flow Music kịp tạo gì.
+- Giờ mỗi việc mở **phiên mới** đúng như nút "New session" của Flow Music. Nếu trang vẫn tự vào phiên cũ thì app bấm "New session". Vẫn không ra được phiên mới thì app **không gửi** vào phiên cũ, báo lỗi rõ và thử lại sau.
+- App chỉ nhận **bài mới xuất hiện sau khi gửi prompt**, không bao giờ lấy bài có sẵn trên trang. Một bài đã lưu cho số này thì không lưu cho số khác.
+- **Lấy lại nhạc cho dự án vừa chạy:** cập nhật lên 1.8.5 → xoá các file `BGM\001.mp3` … `BGM\013.mp3` (đều là cùng một bài) → ở hàng đợi dự án lọc việc nhạc, chọn các việc đó → **Tạo lại**. Có thể dùng Dashboard → Chạy tất cả cũng được, vì app bỏ qua số đã có file nên phải xoá file trước.
+- Mọi thứ khác giữ nguyên như 1.8.4.
+
+## Bản 1.8.4
 
 - **Sửa đúng gốc lỗi: Muse đã tạo xong video mà app không nhận, không tải về (thanh % lên chậm, như bị treo; bấm *Hiện tab* thì thấy video đã xong).** Nhờ các tệp chẩn đoán bạn gửi (`chan-doan-muse\video-khong-thay-….html`) mới thấy: Muse đã đổi cách hiện video — trong chat giờ chỉ có **ảnh thu nhỏ kèm nút "Open animated video …mp4" và thời lượng "0:10"**, video thật chỉ có sau khi bấm vào đó (giống cách ảnh đủ cỡ nằm trong trình xem). App cũ chờ một khung video không bao giờ xuất hiện → cứ báo "Muse đang tạo", hết giờ thì kiểm lại / gửi lại. Bản 1.8.3 đoán sai nguyên nhân (trang chạy ẩn) nên không hết lỗi — xin lỗi bạn.
 - Giờ thấy ảnh thu nhỏ có nút mở video là app coi như **video đã xong**, tự **bấm mở trình xem video** và tải video gốc. Muse bỏ qua cú bấm tự động thì app bấm bằng **chuột thật** (vào cửa sổ ẩn, không đụng chuột của bạn); vẫn không tải được thì bấm **nút tải ↓** trong trình xem. Xong thì đóng trình xem. Nhật ký ghi `lấy video bằng chuột thật …` hoặc `lấy video bằng nút tải ↓ của Muse` kèm tên tệp Muse đặt.

@@ -2490,11 +2490,12 @@ function nhacGia({ taiHong = 0, chiTraLoiChu = 0, hetCredit = false, giay = [149
         return { phien: tp.phien, the: [], dangTao: [], ban: true, dangNghi: true, chuTrang: 'Thinking', thongBao: '' };
       }
       if (tp.hoi < 3) return { phien: tp.phien, the: [], dangTao: [{ ten: 'A', pt: 20 * tp.hoi }, { ten: 'B', pt: 10 }], ban: true, dangNghi: false, chuTrang: '', thongBao: '' };
-      tp.the = [{ id: 'bai-a', ten: 'Rainy Day Piano' }, { id: 'bai-b', ten: 'Soft Rain & Piano' }];
+      const k = tp.gui.length > 1 ? String(tp.gui.length) : '';   // mỗi lần gửi ra bài mới (id mới) như trang thật
+      tp.the = [{ id: 'bai-a' + k, ten: 'Rainy Day Piano' }, { id: 'bai-b' + k, ten: 'Soft Rain & Piano' }];
       return { phien: tp.phien, the: tp.the, dangTao: [], ban: false, dangNghi: false, chuTrang: '', thongBao: '' };
     }
     if (/cauHetLuot\(/.test(bt)) { const vm = require('vm'); const c = { window: {} }; vm.runInNewContext(docNguon('src/inject/nhac-trang.js', true), c); return c.window.__fmusic.cauHetLuot(JSON.parse(bt.match(/cauHetLuot\((.*)\)$/)[1])); }
-    if (/thoiLuong\(/.test(bt)) return { 'bai-a': giay[0], 'bai-b': giay[1] };
+    if (/thoiLuong\(/.test(bt)) return Object.fromEntries(JSON.parse(bt.match(/thoiLuong\((.*)\)$/)[1]).map((id) => [id, /^bai-a/.test(id) ? giay[0] : giay[1]]));
     if (/taiMp3\(/.test(bt)) {
       const id = JSON.parse(bt.match(/taiMp3\((.*)\)$/)[1]);
       tp.taiMp3.push(id);
@@ -2510,7 +2511,7 @@ function luongNhacGia(tp, goi, nhatKy, tkId = 'nhac-flow-1') {
   const { LuongNhac } = require('../src/main/luong-nhac');
   const l = new LuongNhac({ id: 'N1', taiKhoan: { id: tkId }, wc: {}, nguon: '', url: 'https://www.flowmusic.app/', log: (m, c) => nhatKy.push(`[${m}] ${c}`),
     choTaiVe: () => { let res; const hua = new Promise((r) => { res = r; }); tp.choTai = res; return { hua, huy: () => {}, daBatDau: () => false }; } });
-  l.goi = goi; l.moTrang = async (u) => { tp.moTrang.push(u); }; l.ngu = async () => true;
+  l.goi = goi; l.moTrang = async (u) => { tp.moTrang.push(u); if (/\/session\?t=true$/.test(u)) tp.phien = tp.veCu || ''; }; l.ngu = async () => true;
   return l;
 }
 const ctxNhac = (j) => ({ choToiDaGiay: 600, choGui: async () => {}, capNhat: (t) => Object.assign(j, t) });
@@ -2545,6 +2546,60 @@ testAsync('Flow Music tải hỏng → mở lại ĐÚNG phiên, tải lại đ�
   const j2 = { so: 8, prompt: 'rock', nhacPhien: { tk: 'nhac-khac', url: 'https://www.flowmusic.app/session/zz' } };
   r = await l._chay(j2, ctxNhac(j2), 0);
   assert.ok(r.ok && tp.gui.length === 2, 'phiên của tài khoản khác → gửi mới ở tài khoản này');
+});
+testAsync('1.8.5 Flow Music: mở /session?t=true; trang tự vào phiên cũ → bấm New session; chỉ nhận bài MỚI, không nhận bài đã lưu cho việc khác', async () => {
+  const { LuongNhac } = require('../src/main/luong-nhac');
+  assert.strictEqual(new LuongNhac({ url: 'https://www.flowmusic.app/' }).urlMoi(), 'https://www.flowmusic.app/session?t=true');
+  const tao = (o) => {
+    const tp = { gui: [], taiMp3: [], moTrang: [], bamMoi: 0, phien: '', veCu: o.veCu || '', hoi: 0, ...o };
+    const CU = [{ id: 'cu-1', ten: 'Stone Stairway' }, { id: 'cu-2', ten: 'Old B' }];
+    const goi = async (bt) => {
+      if (/trangThai\(\)/.test(bt)) return { coO: true, daDangNhap: true, phien: tp.phien };
+      if (/moPhienMoi\(\)/.test(bt)) { tp.bamMoi++; if (!tp.ketCu) tp.phien = ''; return { ok: true }; }
+      if (/\.gui\(/.test(bt)) { tp.gui.push(1); if (!tp.phien) tp.phien = 'moi1'; tp.hoi = 0; return { ok: true }; }
+      if (/tinhTrang\(/.test(bt)) {
+        const cu = tp.phien && tp.phien !== 'moi1' ? CU : (tp.coThuVien ? CU : []);
+        if (!tp.gui.length) return { phien: tp.phien, the: cu, dangTao: [], ban: false, dangNghi: false, chuTrang: '', thongBao: '' };
+        tp.hoi++;
+        const moi = tp.hoi < 3 ? [] : [{ id: 'da-lay', ten: 'Taken' }, { id: 'moi-a', ten: 'New A' }, { id: 'moi-b', ten: 'New B' }];
+        return { phien: tp.phien, the: [...cu, ...moi], dangTao: tp.hoi < 3 ? [{ ten: 'A', pt: 10 }] : [], ban: tp.hoi < 3, dangNghi: false, chuTrang: '', thongBao: '' };
+      }
+      if (/thoiLuong\(/.test(bt)) return { 'moi-a': 100, 'moi-b': 150 };
+      if (/taiMp3\(/.test(bt)) { const id = JSON.parse(bt.match(/taiMp3\((.*)\)$/)[1]); tp.taiMp3.push(id); tp.choTai({ ok: true, duongDan: `/tam/${id}.mp3`, mime: 'audio/mpeg' }); return { ok: true }; }
+      return true;
+    };
+    return { tp, goi };
+  };
+  const chay = async (o) => {
+    const nk = [], { tp, goi } = tao(o);
+    const l = luongNhacGia(tp, goi, nk);
+    const j = { so: 5, prompt: 'cello' };
+    const r = await l._chay(j, { ...ctxNhac(j), baiDaLay: () => ['da-lay'] }, 0);
+    return { r, tp, nk, j };
+  };
+  // Trang thư viện / phiên cũ có sẵn bài → chỉ lấy 2 bài MỚI (bỏ bài đã lưu cho việc khác), bài dài hơn.
+  let { r, tp, nk } = await chay({ coThuVien: true });
+  assert.ok(r.ok && tp.moTrang[0] === 'https://www.flowmusic.app/session?t=true' && tp.bamMoi === 0, JSON.stringify(r) + tp.moTrang);
+  assert.deepStrictEqual(tp.taiMp3, ['moi-b'], 'chỉ xét bài mới moi-a / moi-b (bỏ cu-*, da-lay)');
+  // Trang tự vào phiên cũ → bấm New session → phiên trống → gửi.
+  ({ r, tp, nk } = await chay({ veCu: 'cu-phien' }));
+  assert.ok(r.ok && tp.bamMoi === 1 && tp.gui.length === 1 && tp.taiMp3[0] === 'moi-b', JSON.stringify(r) + nk.join('\n'));
+  assert.ok(nk.some((x) => /tự mở lại phiên cũ cu-phien — bấm "New session"/.test(x)), nk.join('\n'));
+  // Không ra khỏi phiên cũ được → KHÔNG gửi, báo lỗi.
+  ({ r, tp } = await chay({ veCu: 'cu-phien', ketCu: true }));
+  assert.ok(!r.ok && tp.gui.length === 0 && /không mở được phiên mới \(trang tự vào phiên cũ cu-phien\)/.test(r.loi), JSON.stringify(r));
+  // Bài đã chọn (nhớ trên việc) mà nay đã lưu cho việc khác → không tải trùng, bỏ phiên để tạo lại.
+  const nk2 = [], t2 = tao({});
+  const j2 = { so: 6, prompt: 'x', nhacPhien: { tk: 'nhac-flow-1', url: 'https://www.flowmusic.app/session/cu', chon: { id: 'da-lay', ten: 'Taken' } } };
+  const r2 = await luongNhacGia(t2.tp, t2.goi, nk2)._chay(j2, { ...ctxNhac(j2), baiDaLay: () => ['da-lay'] }, 0);
+  assert.ok(!r2.ok && /đã lưu cho một việc nhạc khác/.test(r2.loi) && !t2.tp.taiMp3.length && j2.nhacPhien === null, JSON.stringify(r2));
+});
+test('1.8.5 điều phối: luồng Flow Music biết các bài đã lưu cho việc khác (baiDaLay)', () => {
+  const s = docNguon('src/main/dieu-phoi.js');
+  assert.ok(/baiDaLay: \(\) => this\.viec\.filter\(\(v\) => v !== j && v\.nhacPhien && v\.nhacPhien\.chon && v\.nhacPhien\.chon\.id\)\.map\(\(v\) => v\.nhacPhien\.chon\.id\)/.test(s));
+  const l = docNguon('src/main/luong-nhac.js');
+  assert.ok(/await this\._moPhienMoi\(huyLuc\)/.test(l) && !/await this\.moTrang\(this\.url\)/.test(l), 'không mở trang chủ "/" để lấy phiên mới');
+  assert.ok(/t\.the = t\.the\.filter\(\(b\) => !bo\.has\(b\.id\)\)/.test(l));
 });
 testAsync('Flow Music: Producer chỉ trả lời bằng chữ → nhắn thêm MỘT lần "tạo bài luôn"; vẫn không ra bài thì lỗi kèm câu Producer trả lời', async () => {
   const nhatKy = [];

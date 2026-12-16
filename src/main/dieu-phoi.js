@@ -2208,6 +2208,8 @@ class DieuPhoi {
       png: cd.png,
       choToiDaGiay: j.loai === 'nhac' ? cd.choNhacGiay : j.loai === 'video' ? cd.choVideoGiay : cd.choAnhGiay,
       choChuGiay: j.loai === 'video' ? cd.choChuGiay * 2 : cd.choChuGiay,
+      // 1.8.5: Flow Music — id các bài đã lưu cho việc nhạc KHÁC (không bao giờ lưu một bài cho hai việc).
+      baiDaLay: () => this.viec.filter((v) => v !== j && v.nhacPhien && v.nhacPhien.chon && v.nhacPhien.chon.id).map((v) => v.nhacPhien.chon.id),
       choGui: async () => {
         if (j.nen === 'fmusic') await this._choLuotGuiNhac(j, x.taiKhoanId, lan);
         return this.choGui(x.taiKhoanId, theoNen(cd, j.nen, 'nghiGiuaLanGui'));
