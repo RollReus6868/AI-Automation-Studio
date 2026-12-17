@@ -12,8 +12,9 @@
   "More options for <tên>". Menu (Radix): mở ở pointerdown, mục Download có menu con (ArrowRight) với
   Download video / Get stems / M4A / MP3 / WAV; bấm MP3 → fetch tải về → blob → <a download="<tên>.mp3">.
   Đã đăng nhập: thanh bên có button[aria-label="Settings menu"]. Máy chủ giả: tests/e2e.js (/__fm/…).
-  1.8.5: nút "New session" ([data-mono-new-session]) → /session?t=true (phiên trống). Máy chủ bật veCu → trang chủ "/"
-  tự chuyển vào phiên gần nhất của tài khoản (có sẵn bài cũ) như trang thật 16/12/2026; veCu 2 → cả /session cũng vậy.
+  1.8.6: như trang thật 17/12/2026 — máy chủ bật veCu → mọi địa chỉ KHÔNG có ?side=1 (/, /session, /session?t=true) chuyển
+  vào phiên gần nhất của tài khoản (main chat, có sẵn bài cũ); /session?side=1 = side chat trống; veCu 2 → cả ?side=1.
+  Nút "New side chat" → /session?side=1.
 -->
 <style>
   body { font-family: sans-serif; background: #141414; color: #eee; margin: 0; display: flex; min-height: 100vh; }
@@ -28,7 +29,7 @@
 <body>
 <nav>
   <a href="/fmusic/">Flow Music</a>
-  <button type="button" data-mono-new-session="true" id="moi"><span>New session</span></button>
+  <button type="button" id="moi"><span>New side chat</span></button>
   <div id="tk"></div>
 </nav>
 <main>
@@ -152,14 +153,14 @@
     document.body.appendChild(a); a.click(); a.remove();
     $('#toast').textContent = 'Success · Downloaded ' + ten + '.mp3';
   });
-  $('#moi').addEventListener('click', () => { location.href = '/fmusic/session?t=true'; });
+  $('#moi').addEventListener('click', () => { location.href = '/fmusic/session?side=1'; });
   window.addEventListener('popstate', hoi);
   veNut();
   // Tài khoản đã đăng nhập: máy chủ bảo vào phiên cũ thì đổi địa chỉ sang phiên đó TRƯỚC khi hiện ô chat.
   if (tk && !phienId()) {
     $('#soan').hidden = true;
-    const goc = /^\/fmusic\/?$/.test(location.pathname) ? '1' : '0';
-    fetch('/__fm/vao?tk=' + encodeURIComponent(tk) + '&goc=' + goc).then((r) => r.json()).catch(() => ({})).then((r) => {
+    const side = new URLSearchParams(location.search).get('side') === '1' ? '1' : '0';
+    fetch('/__fm/vao?tk=' + encodeURIComponent(tk) + '&side=' + side).then((r) => r.json()).catch(() => ({})).then((r) => {
       if (r && r.phien) history.replaceState({}, '', '/fmusic/session/' + r.phien);
       $('#soan').hidden = false;
       hoi();

@@ -74,7 +74,7 @@ const flowGhi = [];   // mọi thứ engine Flow giả nhận được (mẻ, kh
 let duAnFlow = ['gia-khac'];
 // 1.5.0 — Flow Music giả: mỗi lần gửi ra 2 bài sau taoMs; hết credit / chỉ trả lời chữ / thiếu MP3 theo cấu hình.
 const fm = { phien: {}, n: 0, gui: [], tai: [], hetCredit: [], chiChu: 0, hongTai: 0, taoMs: 2500, hoiWav: 0, veCu: 0, cuoi: {} };
-// 1.8.5: veCu = trang chủ "/" của tài khoản đã đăng nhập tự mở lại phiên GẦN NHẤT (trang thật 16/12/2026); 2 = cả /session cũng vậy.
+// 1.8.6: veCu = tài khoản có MỘT main chat (trang thật 17/12/2026): mọi địa chỉ không có ?side=1 về phiên gần nhất; 2 = cả ?side=1.
 const GIAY_FM = [[149, 178], [200, 161]];   // bài dài hơn: lần lẻ là bài thứ 2, lần chẵn là bài thứ 1
 function wavGia(giay) {
   const hz = 8000, n = Math.round(giay * hz), b = Buffer.alloc(44 + n, 128);
@@ -128,7 +128,7 @@ function fmApi(req, res) {
       res.setHeader('content-type', 'audio/mpeg');
       return res.end(`ID3-fm:${m[1]}:${c ? c.giay : 0}`);
     } }
-  if (u.pathname === '/__fm/vao') return json({ phien: fm.veCu && (fm.veCu > 1 || u.searchParams.get('goc') === '1') ? fm.cuoi[u.searchParams.get('tk')] || '' : '' });
+  if (u.pathname === '/__fm/vao') return json({ phien: fm.veCu && (fm.veCu > 1 || u.searchParams.get('side') !== '1') ? fm.cuoi[u.searchParams.get('tk')] || '' : '' });
   if (u.pathname === '/__fm/cau-hinh') return body((o) => { for (const k of ['chiChu', 'hongTai', 'taoMs', 'veCu']) if (k in o) fm[k] = +o[k] || 0; if (o.hetCredit) fm.hetCredit = o.hetCredit; json({ ok: true }); });
   if (u.pathname === '/__fm/ghi') return json({ gui: fm.gui, tai: fm.tai, hoiWav: fm.hoiWav });
   json({ loi: 'khong-co' });
