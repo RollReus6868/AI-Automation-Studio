@@ -20,6 +20,13 @@
 //   - 1.8.6 (soi trang thật đã đăng nhập 17/12/2026): MỘT "main chat" cố định mỗi tài khoản — "/", "/session",
 //     "/session?t=true" đều về /session/<mainChatId>. Side chat trống = /session?side=1 (menu Side chats → "New side chat");
 //     gửi xong trang thay địa chỉ bằng /session/<id>. Cột Library bên phải có thẻ của MỌI bài cũ.
+//   - 1.8.7 (đo trên trang thật 17/12/2026 bằng DevTools của "Hiện tab"): bài trong CHAT là
+//     [data-clip-row][role=button][aria-label="Play <tên>"] nằm trong tin nhắn [data-quote-role="producer"]
+//     (cha: [data-producer-turn] [data-turn-key]); bên trong: a[href="/song/<id>"], [data-art-duration] "1:24",
+//     [data-row-actions] có button "More options for <tên>". Library cũng là [data-clip-row] + thẻ cũ
+//     [aria-label^="Open details for"] nhưng KHÔNG nằm trong [data-quote-role]. Bài đang tạo: [data-generating-row]
+//     (có %), hàng chưa xong aria-busy="true". Producer đang trả lời: button "Stop generating". Ô trống thì KHÔNG
+//     có nút "Send message" (chỉ "Add audio or image", "Voice mode") — đừng coi đó là đang bận. Mỗi lần gửi ra 1 bài.
 // ============================================================================
 (function () {
   if (window.__fmusic && window.__fmusic.phienBan === 1) return;
@@ -33,6 +40,8 @@
     oChat: 'textarea[aria-label="Chat message"]',
     nutGui: 'button[aria-label="Send message"]',
     the: '[role="button"][aria-label^="Open details for"]',
+    tinNhan: '[data-quote-role], [data-producer-turn]',
+    ngoaiChat: '[data-library-panel], [data-side-panel], [data-player-slot]',
     nutThem: 'button[aria-label^="More options for"]',
     caiDatTk: 'button[aria-label="Settings menu"]',
     dangNhap: /^(sign in|log in|sign up|get started|đăng nhập|đăng ký|bắt đầu)$/i,
@@ -73,9 +82,25 @@
   const nutGui = () => $$(NHAN.nutGui).find(nhinThay) || null;
   const nutDung = () => $$('button').find((b) => nhinThay(b) && NHAN.dung.test(String(b.getAttribute('aria-label') || '').trim())) || null;
 
-  /** Các thẻ bài đã xong trên trang: [{id, ten, el}] theo thứ tự trên trang. */
+  /** Giao diện mới (main chat + side chat, 12/2026): trang có tin nhắn đánh dấu [data-quote-role]. */
+  const giaoDienMoi = () => !!document.querySelector('[data-quote-role]');
+  const trongChat = (el) => !!el.closest(NHAN.tinNhan) && !el.closest(NHAN.ngoaiChat);
+  const giayCua = (s) => { const m = String(s || '').match(/(\d+):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : 0; };
+
+  /** Các bài đã xong: [{id, ten, el, giay}] theo thứ tự trên trang. Giao diện mới: CHỈ bài trong chat của phiên này. */
   function dsThe() {
     const ra = [];
+    if (giaoDienMoi()) {
+      for (const el of $$('[data-clip-row]')) {
+        if (!trongChat(el) || el.getAttribute('aria-busy') === 'true') continue;
+        const a = el.querySelector('a[href*="/song/"]');
+        const m = a && String(a.getAttribute('href') || '').match(/\/song\/([^/?#]+)/);
+        const giay = giayCua(chu(el.querySelector('[data-art-duration]')));
+        if (!m || !giay || ra.some((x) => x.id === m[1])) continue;   // chưa có thời lượng = chưa xong
+        ra.push({ id: m[1], ten: chu(a) || String(el.getAttribute('aria-label') || '').replace(/^(play|pause)\s+/i, ''), el, giay });
+      }
+      return ra;
+    }
     for (const el of $$(NHAN.the)) {
       const a = el.querySelector('a[href*="/song/"]');
       const m = a && String(a.getAttribute('href') || '').match(/\/song\/([^/?#]+)/);
@@ -84,13 +109,17 @@
     }
     return ra;
   }
-  /** Các hàng đang tạo: [{ten, pt}] ("Generating <tên>..." + "27%"). */
+  /** Các hàng đang tạo: [{ten, pt}] ("Generating <tên>..." + "27%"; giao diện mới: [data-generating-row] / hàng aria-busy trong chat). */
   function dsDangTao() {
-    return $$('[role="status"]').filter((e) => NHAN.dangTao.test(chu(e))).map((e) => {
+    const moi = $$('[data-generating-row], [data-clip-row][aria-busy="true"]').filter((e) => !e.closest(NHAN.ngoaiChat)).map((e) => {
+      const pt = (chu(e).match(/(\d{1,3})\s*%/) || [])[1];
+      return { ten: chu(e).replace(/\d{1,3}\s*%/, '').slice(0, 60), pt: pt ? Number(pt) : null };
+    });
+    return moi.concat($$('[role="status"]').filter((e) => NHAN.dangTao.test(chu(e))).map((e) => {
       const hang = e.parentElement && e.parentElement.parentElement;
       const pt = hang ? (chu(hang).match(/(\d{1,3})\s*%/) || [])[1] : '';
       return { ten: chu(e).replace(NHAN.dangTao, '').replace(/\.{3}|…/g, '').trim(), pt: pt ? Number(pt) : null };
-    });
+    }));
   }
   /** Chữ thông báo nổi (toast) đang hiện. */
   function thongBao() {
@@ -131,7 +160,7 @@
 
     /** Tình hình phiên: bài xong, bài đang tạo, Producer còn đang làm không, chữ trên trang (để đọc câu báo lỗi). */
     tinhTrang(prompt) {
-      const the = dsThe().map(({ id, ten }) => ({ id, ten }));
+      const the = dsThe().map(({ id, ten, giay }) => ({ id, ten, giay: giay || 0 }));
       const dangTao = dsDangTao();
       const main = document.querySelector('main') || document.body;
       let chuTrang = chu(main);
@@ -141,7 +170,8 @@
       return {
         phien: (location.pathname.match(/\/session\/([^/?#]+)/) || [])[1] || '',
         the, dangTao,
-        ban: !!nutDung() || (!g && !!oChat()),
+        // Giao diện mới: ô trống thì không có nút Send → chỉ nút "Stop generating" mới là đang bận.
+        ban: !!nutDung() || (!giaoDienMoi() && !g && !!oChat()),
         dangNghi,
         chuTrang: chuTrang.slice(-1500),
         thongBao: thongBao()

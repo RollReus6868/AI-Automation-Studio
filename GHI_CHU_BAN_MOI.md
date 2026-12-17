@@ -1,4 +1,14 @@
-# AI Automation Studio 1.8.6
+# AI Automation Studio 1.8.7
+
+- **Sửa: Flow Music tạo xong bài mà app chờ rất lâu mới tải (có bài chờ tới hết 10 phút rồi báo "Quá 600 giây").** Mình đã soi trực tiếp cửa sổ Flow Music đang chạy trên máy bạn. Ở giao diện mới, bài vừa tạo nằm ngay trong chat nhưng **không còn dạng thẻ mà app tìm**. Thẻ đó giờ chỉ còn ở cột Library bên phải, nên app chỉ thấy bài khi Library hiện ra. Ngoài ra, khi ô nhập trống, Flow Music **không còn nút Gửi**, nên app tưởng Producer vẫn đang bận và cứ chờ.
+- Giờ app đọc **đúng bài trong chat của phiên đó** (có tên và thời lượng). Bài xong, không còn hàng "đang tạo" và Producer không bận thì app **tải MP3 ngay**. Thời lượng lấy luôn trên hàng bài, không phải chờ đọc file nghe thử.
+- **Sửa: số 001 lại bị lưu nhầm bài cũ "Stone Stairway".** Cột Library nạp xong sau lúc app ghi lại các bài có sẵn, nên bài cũ bị tưởng là bài mới. Giờ app không bao giờ lấy bài trong Library.
+- Flow Music giờ tạo **một bài** mỗi lần gửi (trước là 2). App lưu bài đó; nếu có 2 bài thì vẫn lấy bài dài hơn như cũ.
+- Khi tạo nhạc lỗi trên trang, app lưu trang lúc lỗi vào `Tài liệu\AI Automation Studio\chan-doan-nhac\` để gửi cho người phát triển.
+- **Làm lại bài lưu nhầm:** cập nhật lên 1.8.7 → xoá `BGM\001.mp3` (đang là bài cũ "Stone Stairway") → chọn việc nhạc số 1 → **Tạo lại**. Các bài đang chờ sẽ tự chạy tiếp và tải ngay khi xong.
+- Mọi thứ khác giữ nguyên như 1.8.6.
+
+## Bản 1.8.6
 
 - **Sửa tiếp lỗi tạo nhạc Flow Music: bản 1.8.5 báo "Flow Music không mở được phiên mới (trang tự vào phiên cũ …)" và không tạo bài nào.** Mình đã xem trực tiếp trang Flow Music đã đăng nhập trong app. Flow Music vừa đổi giao diện: mỗi tài khoản giờ chỉ có **một cuộc chat chính liên tục** ("this one, ongoing chat"). Các phiên cũ chuyển thành **Side chats**, còn cột Library bên phải hiện mọi bài cũ. Mọi địa chỉ mở phiên mới (trang chủ, `/session`, nút "New session" mà 1.8.5 dùng) đều quay về chat chính đó. Vì vậy 1.8.5 dừng lại, không gửi (đúng như thiết kế để không lấy nhầm bài cũ).
 - Giờ mỗi bài nhạc mở một **side chat mới**, đúng như mục "New side chat" của Flow Music. Chat chính của bạn không bị gửi thêm gì. Vẫn giữ các lớp chặn của 1.8.5: chỉ nhận bài mới xuất hiện sau khi gửi, không lưu một bài cho hai số, không ra được side chat mới thì không gửi.

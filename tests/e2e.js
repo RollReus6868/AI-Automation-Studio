@@ -73,7 +73,9 @@ const daGui = [];
 const flowGhi = [];   // mọi thứ engine Flow giả nhận được (mẻ, kho ảnh, chế độ…)
 let duAnFlow = ['gia-khac'];
 // 1.5.0 — Flow Music giả: mỗi lần gửi ra 2 bài sau taoMs; hết credit / chỉ trả lời chữ / thiếu MP3 theo cấu hình.
-const fm = { phien: {}, n: 0, gui: [], tai: [], hetCredit: [], chiChu: 0, hongTai: 0, taoMs: 2500, hoiWav: 0, veCu: 0, cuoi: {} };
+const fm = { phien: {}, n: 0, gui: [], tai: [], hetCredit: [], chiChu: 0, hongTai: 0, taoMs: 2500, hoiWav: 0, veCu: 0, cuoi: {}, moi: 0 };
+// 1.8.7: moi = giao diện mới (trang thật 17/12/2026): 1 bài mỗi lần gửi, bài trong chat là [data-clip-row] trong
+// [data-quote-role], cột Library ([data-library-panel]) liệt kê MỌI bài của tài khoản (nạp trễ), ô trống không có nút Send.
 // 1.8.6: veCu = tài khoản có MỘT main chat (trang thật 17/12/2026): mọi địa chỉ không có ?side=1 về phiên gần nhất; 2 = cả ?side=1.
 const GIAY_FM = [[149, 178], [200, 161]];   // bài dài hơn: lần lẻ là bài thứ 2, lần chẵn là bài thứ 1
 function wavGia(giay) {
@@ -101,7 +103,7 @@ function fmApi(req, res) {
       else {
         t.loai = 'nhac';
         const g = GIAY_FM[(lan + 1) % 2];
-        t.clips = ['A', 'B'].map((x, k) => ({ id: `${p.id}-${lan}${x}-${o.tk}`, ten: `Bai ${lan}${x}`, giay: g[k] }));
+        t.clips = (fm.moi ? ['A'] : ['A', 'B']).map((x, k) => ({ id: `${p.id}-${lan}${x}-${o.tk}`, ten: `Bai ${lan}${x}`, giay: g[k] }));
       }
       p.tin.push(t);
       json({ phien: p.id });
@@ -129,7 +131,13 @@ function fmApi(req, res) {
       return res.end(`ID3-fm:${m[1]}:${c ? c.giay : 0}`);
     } }
   if (u.pathname === '/__fm/vao') return json({ phien: fm.veCu && (fm.veCu > 1 || u.searchParams.get('side') !== '1') ? fm.cuoi[u.searchParams.get('tk')] || '' : '' });
-  if (u.pathname === '/__fm/cau-hinh') return body((o) => { for (const k of ['chiChu', 'hongTai', 'taoMs', 'veCu']) if (k in o) fm[k] = +o[k] || 0; if (o.hetCredit) fm.hetCredit = o.hetCredit; json({ ok: true }); });
+  if (u.pathname === '/__fm/kieu') return json({ moi: fm.moi });
+  if (u.pathname === '/__fm/thu-vien') {   // Library: mọi bài đã xong của tài khoản, mới nhất trước
+    const tk = u.searchParams.get('tk'), ds = [];
+    for (const p of Object.values(fm.phien)) if (p.tk === tk) for (const t of p.tin) if (t.clips && Date.now() - t.luc >= 1200 + fm.taoMs) ds.push(...t.clips.map((c) => ({ ...c, luc: t.luc })));
+    return json({ ds: ds.sort((a, b) => b.luc - a.luc).slice(0, 20) });
+  }
+  if (u.pathname === '/__fm/cau-hinh') return body((o) => { for (const k of ['chiChu', 'hongTai', 'taoMs', 'veCu', 'moi']) if (k in o) fm[k] = +o[k] || 0; if (o.hetCredit) fm.hetCredit = o.hetCredit; json({ ok: true }); });
   if (u.pathname === '/__fm/ghi') return json({ gui: fm.gui, tai: fm.tai, hoiWav: fm.hoiWav });
   json({ loi: 'khong-co' });
 }
