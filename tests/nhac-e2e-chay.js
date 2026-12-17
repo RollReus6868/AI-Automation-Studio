@@ -141,8 +141,9 @@ module.exports = function e2eNhac({ win, app, LENH, dieuPhoi, taiKhoan }) {
       kiem(v4[0] && v4[0].trangThai === 'xong' && fs.existsSync(v4[0].files[0] || ''), 'tải được ở lần sau');
       kiem(nk4.some((x) => /tải lại bài này \(lần 2\/3\), không gửi lại prompt/.test(x)), 'nhật ký: tải lại đúng bài, không gửi lại prompt');
 
-      // 4b) 1.8.5 — trang chủ tự mở lại phiên gần nhất (có sẵn bài cũ): mỗi việc vẫn một phiên MỚI, lấy bài MỚI, không trùng.
-      ghi('-- 4b. Trang chủ tự vào phiên cũ → vẫn mở phiên mới, mỗi việc một bài khác nhau');
+      // 4b) 1.8.5/1.8.6 — tài khoản có MỘT main chat (mọi địa chỉ không ?side=1 về phiên gần nhất, có sẵn bài cũ):
+      //     mỗi việc vẫn một side chat MỚI, lấy bài MỚI, không trùng.
+      ghi('-- 4b. Main chat cố định → mỗi việc một side chat mới, mỗi việc một bài khác nhau');
       await cauHinh({ veCu: 1 });
       const g5 = await fmGhi();
       nk = LENH.trangThai().nhatKy.length;
@@ -161,7 +162,7 @@ module.exports = function e2eNhac({ win, app, LENH, dieuPhoi, taiKhoan }) {
       kiem(v5.every((j, k) => b5[k] && gui5.some((g) => g.prompt === j.prompt && b5[k].id.startsWith(`${g.phien}-`))),
         'mỗi file là bài của đúng phiên đã gửi prompt của việc đó');
       kiem(tai5.length === 3, `tải đúng 3 lần (${tai5.map((t) => t.id).join(', ')})`);
-      // Trang vẫn ở phiên cũ cả khi mở /session (veCu 2) → KHÔNG gửi vào phiên cũ, báo lỗi rõ.
+      // Trang vẫn ở phiên cũ cả khi mở /session?side=1 (veCu 2) → KHÔNG gửi vào phiên cũ, báo lỗi rõ.
       await cauHinh({ veCu: 2 });
       const g6 = await fmGhi();
       nk = LENH.trangThai().nhatKy.length;

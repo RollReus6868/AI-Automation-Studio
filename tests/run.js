@@ -2511,7 +2511,7 @@ function luongNhacGia(tp, goi, nhatKy, tkId = 'nhac-flow-1') {
   const { LuongNhac } = require('../src/main/luong-nhac');
   const l = new LuongNhac({ id: 'N1', taiKhoan: { id: tkId }, wc: {}, nguon: '', url: 'https://www.flowmusic.app/', log: (m, c) => nhatKy.push(`[${m}] ${c}`),
     choTaiVe: () => { let res; const hua = new Promise((r) => { res = r; }); tp.choTai = res; return { hua, huy: () => {}, daBatDau: () => false }; } });
-  l.goi = goi; l.moTrang = async (u) => { tp.moTrang.push(u); if (/\/session\?t=true$/.test(u)) tp.phien = tp.veCu || ''; }; l.ngu = async () => true;
+  l.goi = goi; l.moTrang = async (u) => { tp.moTrang.push(u); if (/\/session\?side=1$/.test(u)) tp.phien = tp.veCu || ''; }; l.ngu = async () => true;
   return l;
 }
 const ctxNhac = (j) => ({ choToiDaGiay: 600, choGui: async () => {}, capNhat: (t) => Object.assign(j, t) });
@@ -2547,9 +2547,9 @@ testAsync('Flow Music tải hỏng → mở lại ĐÚNG phiên, tải lại đ�
   r = await l._chay(j2, ctxNhac(j2), 0);
   assert.ok(r.ok && tp.gui.length === 2, 'phiên của tài khoản khác → gửi mới ở tài khoản này');
 });
-testAsync('1.8.5 Flow Music: mở /session?t=true; trang tự vào phiên cũ → bấm New session; chỉ nhận bài MỚI, không nhận bài đã lưu cho việc khác', async () => {
+testAsync('1.8.5/1.8.6 Flow Music: mở side chat /session?side=1; trang vẫn ở main chat → bấm New side chat; chỉ nhận bài MỚI, không nhận bài đã lưu cho việc khác', async () => {
   const { LuongNhac } = require('../src/main/luong-nhac');
-  assert.strictEqual(new LuongNhac({ url: 'https://www.flowmusic.app/' }).urlMoi(), 'https://www.flowmusic.app/session?t=true');
+  assert.strictEqual(new LuongNhac({ url: 'https://www.flowmusic.app/' }).urlMoi(), 'https://www.flowmusic.app/session?side=1');
   const tao = (o) => {
     const tp = { gui: [], taiMp3: [], moTrang: [], bamMoi: 0, phien: '', veCu: o.veCu || '', hoi: 0, ...o };
     const CU = [{ id: 'cu-1', ten: 'Stone Stairway' }, { id: 'cu-2', ten: 'Old B' }];
@@ -2579,12 +2579,12 @@ testAsync('1.8.5 Flow Music: mở /session?t=true; trang tự vào phiên cũ �
   };
   // Trang thư viện / phiên cũ có sẵn bài → chỉ lấy 2 bài MỚI (bỏ bài đã lưu cho việc khác), bài dài hơn.
   let { r, tp, nk } = await chay({ coThuVien: true });
-  assert.ok(r.ok && tp.moTrang[0] === 'https://www.flowmusic.app/session?t=true' && tp.bamMoi === 0, JSON.stringify(r) + tp.moTrang);
+  assert.ok(r.ok && tp.moTrang[0] === 'https://www.flowmusic.app/session?side=1' && tp.bamMoi === 0, JSON.stringify(r) + tp.moTrang);
   assert.deepStrictEqual(tp.taiMp3, ['moi-b'], 'chỉ xét bài mới moi-a / moi-b (bỏ cu-*, da-lay)');
   // Trang tự vào phiên cũ → bấm New session → phiên trống → gửi.
   ({ r, tp, nk } = await chay({ veCu: 'cu-phien' }));
   assert.ok(r.ok && tp.bamMoi === 1 && tp.gui.length === 1 && tp.taiMp3[0] === 'moi-b', JSON.stringify(r) + nk.join('\n'));
-  assert.ok(nk.some((x) => /tự mở lại phiên cũ cu-phien — bấm "New session"/.test(x)), nk.join('\n'));
+  assert.ok(nk.some((x) => /tự mở lại phiên cũ cu-phien — bấm "New side chat"/.test(x)), nk.join('\n'));
   // Không ra khỏi phiên cũ được → KHÔNG gửi, báo lỗi.
   ({ r, tp } = await chay({ veCu: 'cu-phien', ketCu: true }));
   assert.ok(!r.ok && tp.gui.length === 0 && /không mở được phiên mới \(trang tự vào phiên cũ cu-phien\)/.test(r.loi), JSON.stringify(r));

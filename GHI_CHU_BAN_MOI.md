@@ -1,4 +1,11 @@
-# AI Automation Studio 1.8.5
+# AI Automation Studio 1.8.6
+
+- **Sửa tiếp lỗi tạo nhạc Flow Music: bản 1.8.5 báo "Flow Music không mở được phiên mới (trang tự vào phiên cũ …)" và không tạo bài nào.** Mình đã xem trực tiếp trang Flow Music đã đăng nhập trong app. Flow Music vừa đổi giao diện: mỗi tài khoản giờ chỉ có **một cuộc chat chính liên tục** ("this one, ongoing chat"). Các phiên cũ chuyển thành **Side chats**, còn cột Library bên phải hiện mọi bài cũ. Mọi địa chỉ mở phiên mới (trang chủ, `/session`, nút "New session" mà 1.8.5 dùng) đều quay về chat chính đó. Vì vậy 1.8.5 dừng lại, không gửi (đúng như thiết kế để không lấy nhầm bài cũ).
+- Giờ mỗi bài nhạc mở một **side chat mới**, đúng như mục "New side chat" của Flow Music. Chat chính của bạn không bị gửi thêm gì. Vẫn giữ các lớp chặn của 1.8.5: chỉ nhận bài mới xuất hiện sau khi gửi, không lưu một bài cho hai số, không ra được side chat mới thì không gửi.
+- **Chạy lại các bài nhạc đang dừng:** cập nhật lên 1.8.6 → trang Tài khoản → **Chạy lại TK đang nghỉ** (hai tài khoản Flow 6 / Flow 7 đang bị cho nghỉ 15 phút vì lỗi trên) → mở dự án "Video 1" → **Chạy dự án**. Thư mục `BGM` đang trống nên các bài sẽ được tạo đủ.
+- Mọi thứ khác giữ nguyên như 1.8.5.
+
+## Bản 1.8.5
 
 - **Sửa: Tạo nhạc Flow Music chỉ ra một bài, các số sau đều là bài đó; vào tài khoản Flow Music cũng không thấy bài mới.** Flow Music đã đổi: khi tài khoản đã đăng nhập, trang chủ giờ tự mở lại phiên chat **gần nhất**. App mở trang chủ để có phiên mới như trước, nên cả 13 việc rơi vào cùng một phiên cũ có sẵn 20 bài. App tưởng bài cũ "Stone Stairway" là bài vừa tạo, tải nó về cho mọi số (001–013.mp3 cùng một bài), rồi rời trang sau vài giây trước khi Flow Music kịp tạo gì.
 - Giờ mỗi việc mở **phiên mới** đúng như nút "New session" của Flow Music. Nếu trang vẫn tự vào phiên cũ thì app bấm "New session". Vẫn không ra được phiên mới thì app **không gửi** vào phiên cũ, báo lỗi rõ và thử lại sau.

@@ -2,12 +2,16 @@
 // ============================================================================
 //  luong-nhac.js — MỘT LUỒNG FLOW MUSIC = một trang flowmusic.app chạy ngầm (cửa sổ ẩn, tắt tiếng)
 //  của một tài khoản Google (dùng chung phiên đăng nhập với tài khoản Google Flow cùng tên).
-//  Mỗi việc: mở PHIÊN MỚI (/session?t=true — đúng địa chỉ nút "New session" của trang) → dán prompt NGUYÊN VĂN
+//  Mỗi việc: mở SIDE CHAT MỚI (/session?side=1 — đúng địa chỉ nút "New side chat" của trang) → dán prompt NGUYÊN VĂN
 //  → Gửi → chờ Producer tạo xong (thường 2 bài A/B) → trong 2 bài MỚI (không có trên trang trước khi gửi, chưa lưu
 //  cho việc khác) lấy bài DÀI HƠN → tải MP3 bằng menu của chính trang (More options → Download → MP3).
 //  1.8.5 (nhật ký người dùng 16/12/2026): trang chủ "/" của tài khoản đã đăng nhập giờ tự mở lại phiên GẦN NHẤT →
 //  13 việc cùng rơi vào một phiên cũ có sẵn 20 bài, app lấy ngay bài cũ "Stone Stairway" cho cả 13 việc và rời trang
 //  sau vài giây (Producer chưa kịp tạo gì). Trang vẫn ở phiên cũ → không gửi.
+//  1.8.6 (soi trang thật đã đăng nhập 17/12/2026 + mã trang): Flow Music chuyển sang MỘT "main chat" liên tục cho mỗi
+//  tài khoản ("from now on you and I will work together in this one, ongoing chat"); /session và /session?t=true đều
+//  bị đưa về /session/<mainChatId>; phiên cũ thành "Side chats". Chỉ /session?side=1 (isSideQuery) mới là side chat
+//  trống — gửi xong trang đổi thành /session/<id mới>. Cột Library bên phải liệt kê MỌI bài cũ (= "20 bài").
 //  Producer chỉ trả lời bằng chữ (hỏi lại) → nhắn thêm MỘT lần "tạo bài luôn" trong cùng phiên.
 //  Trang báo hết credit / chạm giới hạn → trả {hetLuot}: điều phối cho tài khoản nghỉ, bài sang
 //  tài khoản dự phòng. Tải hỏng → mở lại đúng phiên đó, tải lại bài đó (không gửi lại prompt).
@@ -75,8 +79,9 @@ class LuongNhac {
 
   /** Địa chỉ trang phiên <id> (cùng gốc với trang chủ đã cấu hình: https://www.flowmusic.app/session/<id>). */
   urlPhien(id) { try { return new URL(`session/${id}`, this.url).href; } catch (_) { return `https://www.flowmusic.app/session/${id}`; } }
-  /** Địa chỉ PHIÊN MỚI — đúng chỗ nút "New session" của trang dẫn tới (router.push("/session?t=true")). */
-  urlMoi() { try { return new URL('session?t=true', this.url).href; } catch (_) { return 'https://www.flowmusic.app/session?t=true'; } }
+  /** Địa chỉ SIDE CHAT MỚI — mã trang: y(e) = e ? "/session/"+e+"?side=1" : "/session?side=1"; không có side=1 thì trang
+   *  đưa về main chat của tài khoản (1.8.5 dùng /session?t=true nên vẫn rơi vào main chat). */
+  urlMoi() { try { return new URL('session?side=1', this.url).href; } catch (_) { return 'https://www.flowmusic.app/session?side=1'; } }
 
   /** Mở phiên chat trống. Trang tự vào phiên cũ (có id) → bấm "New session"; vẫn không được → {loi}. */
   async _moPhienMoi(huyLuc) {
@@ -88,7 +93,7 @@ class LuongNhac {
     tt = (await this.goi('window.__fmusic.trangThai()', 5000).catch(() => null)) || tt;
     if (!tt.phien) return tt;
     const cu = tt.phien;
-    this.log('warning', `[${this.id}] Flow Music tự mở lại phiên cũ ${cu.slice(0, 8)} — bấm "New session"`);
+    this.log('warning', `[${this.id}] Flow Music tự mở lại phiên cũ ${cu.slice(0, 8)} — bấm "New side chat"`);
     await this.goi('window.__fmusic.moPhienMoi()', 10000).catch(() => null);
     for (const het = Date.now() + CHO_PHIEN_MOI_MS; Date.now() < het;) {
       if (!(await this.ngu(500, huyLuc))) return { dung: true };

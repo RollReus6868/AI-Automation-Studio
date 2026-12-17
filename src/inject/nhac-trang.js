@@ -17,8 +17,9 @@
 //   - Thời lượng bài không ghi trên thẻ: đọc metadata file nghe thử mà chính trang phát
 //     (storage.googleapis.com/producer-app-public/clips/<id>.m4a).
 //   - Đã đăng nhập: thanh bên có button[aria-label="Settings menu"] (menu ghi "<n> credits").
-//   - 1.8.5 (đọc mã trang 17/12/2026): trang chủ "/" của tài khoản đã đăng nhập mở lại phiên gần nhất; nút "New session"
-//     ([data-mono-new-session]) đưa tới /session?t=true = phiên trống, gửi xong trang thay địa chỉ bằng /session/<id>.
+//   - 1.8.6 (soi trang thật đã đăng nhập 17/12/2026): MỘT "main chat" cố định mỗi tài khoản — "/", "/session",
+//     "/session?t=true" đều về /session/<mainChatId>. Side chat trống = /session?side=1 (menu Side chats → "New side chat");
+//     gửi xong trang thay địa chỉ bằng /session/<id>. Cột Library bên phải có thẻ của MỌI bài cũ.
 // ============================================================================
 (function () {
   if (window.__fmusic && window.__fmusic.phienBan === 1) return;
@@ -40,6 +41,7 @@
     taiVe: /^(download|tải xuống|tải về)$/i,
     mp3: /^mp3$/i,
     phienMoi: /^(new session|new chat|phiên mới|cuộc trò chuyện mới)$/i,
+    sideMoi: /^(new side chat|cuộc trò chuyện phụ mới)$/i,
     // Producer trả lời "hết credit / chạm giới hạn" thay vì tạo bài (chưa thấy câu thật — đoán rộng, VI/EN).
     hetLuot: /(out of|not enough|no more|insufficient|run out of|ran out of|used (up )?all( of)?( your)?)\s+(daily\s+)?credits?|credits? (left|remaining)\s*:?\s*0\b|(daily|generation|usage) limit|limit reached|reached (your|the) (daily )?(limit|quota)|upgrade (your plan )?to (keep|continue)|hết credit|không đủ credit|hết lượt|đã đạt giới hạn/i
   };
@@ -200,10 +202,12 @@
       return { ok: true };
     },
 
-    /** Bấm nút "New session" của thanh bên (data-mono-new-session, nhãn "New session") — trang tự vào phiên cũ. */
+    /** Trang vẫn ở main chat / phiên cũ → bấm "New side chat" (mục menu Side chats), không có thì "New session". */
     moPhienMoi() {
-      const nut = $$('[data-mono-new-session]').find(nhinThay) ||
-        $$('a, button, [role="button"]').find((b) => nhinThay(b) && NHAN.phienMoi.test(String(b.getAttribute('aria-label') || chu(b)).trim()));
+      const ds = $$('a, button, [role="button"], [role="menuitem"]').filter(nhinThay);
+      const nhanCua = (b) => String(b.getAttribute('aria-label') || chu(b)).trim();
+      const nut = ds.find((b) => NHAN.sideMoi.test(nhanCua(b))) || $$('[data-mono-new-session]').find(nhinThay) ||
+        ds.find((b) => NHAN.phienMoi.test(nhanCua(b)));
       if (!nut) return { ok: false, loi: 'khong-thay-nut-new-session' };
       bam(nut);
       return { ok: true };
