@@ -178,6 +178,30 @@ module.exports = function e2eNhac({ win, app, LENH, dieuPhoi, taiKhoan }) {
       await LENH.dungViec({ ids: v6.map((j) => j.id) });
       await cauHinh({ veCu: 0 });
 
+      // 4c) 1.8.7 — giao diện mới thật (17/12/2026): bài trong chat là [data-clip-row] trong tin nhắn, Library nạp TRỄ
+      //     liệt kê mọi bài cũ, ô trống không có nút Send. Phải lấy đúng bài của chat, và tải NGAY khi xong.
+      ghi('-- 4c. Giao diện mới: lấy bài trong chat (không lấy Library), tải ngay khi xong');
+      await cauHinh({ veCu: 1, moi: 1 });
+      dieuPhoi.nghiDen = {}; dieuPhoi.loiLienTiep = {};   // tài khoản vừa bị cho nghỉ ở mục 4b-2
+      const g7 = await fmGhi();
+      nk = LENH.trangThai().nhatKy.length;
+      const p7 = ['đàn hạc bình minh', 'kèn đồng chiến thắng', 'sáo trầm hoàng hôn'];
+      const t7 = Date.now();
+      LENH.them({ duAn: 'mac-dinh', loai: 'nhac', prompts: p7, chay: true });
+      const v7 = viec().filter((j) => p7.includes(j.prompt));
+      await cho(xongHet(v7), 120000, 'bài mục 4c xong');
+      const giay7 = Math.round((Date.now() - t7) / 1000);
+      inViec(v7);
+      dongNhatKy(nk);
+      const g7b = await fmGhi(), gui7 = g7b.gui.slice(g7.gui.length);
+      kiem(v7.length === 3 && v7.every((j) => j.trangThai === 'xong'), 'cả 3 việc xong');
+      const b7 = v7.map((j) => (fs.existsSync(j.files[0] || '') ? docBai(j.files[0]) : null));
+      kiem(gui7.length === 3 && v7.every((j, k) => b7[k] && gui7.some((g) => g.prompt === j.prompt && g.moi && b7[k].id.startsWith(`${g.phien}-`))),
+        `mỗi file là bài trong chat của đúng phiên đã gửi, không phải bài cũ trong Library (${b7.map((b) => b && b.id).join(', ')})`);
+      kiem(giay7 < 60, `tải ngay khi Flow Music xong — 3 bài trong ${giay7} s (trước đây chờ tới hết hạn 600 s)`);
+      kiem(!LENH.trangThai().nhatKy.slice(nk).some((d) => /chỉ trả lời bằng chữ|Quá \d+ giây/.test(d.chu)), 'không nhắn thừa "tạo bài luôn", không quá giờ');
+      await cauHinh({ veCu: 0, moi: 0 });
+
       // 5) Kiểm tra "Flow 1" (Flow Music) = bỏ mốc hết lượt.
       ghi('-- 5. Kiểm tra bỏ mốc hết lượt');
       await cauHinh({ hetCredit: [] });

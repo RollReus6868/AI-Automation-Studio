@@ -2594,6 +2594,20 @@ testAsync('1.8.5/1.8.6 Flow Music: mở side chat /session?side=1; trang vẫn �
   const r2 = await luongNhacGia(t2.tp, t2.goi, nk2)._chay(j2, { ...ctxNhac(j2), baiDaLay: () => ['da-lay'] }, 0);
   assert.ok(!r2.ok && /đã lưu cho một việc nhạc khác/.test(r2.loi) && !t2.tp.taiMp3.length && j2.nhacPhien === null, JSON.stringify(r2));
 });
+test('1.8.7 Flow Music giao diện mới: chỉ bài trong chat (không Library), không đợi nút Send, xong là tải ngay; lỗi lưu chan-doan-nhac', () => {
+  const m = docNguon('src/inject/nhac-trang.js');
+  assert.ok(/const giaoDienMoi = \(\) => !!document\.querySelector\('\[data-quote-role\]'\);/.test(m));
+  assert.ok(/if \(!trongChat\(el\) \|\| el\.getAttribute\('aria-busy'\) === 'true'\) continue;/.test(m), 'bỏ thẻ Library / hàng chưa xong');
+  assert.ok(/ngoaiChat: '\[data-library-panel\], \[data-side-panel\], \[data-player-slot\]'/.test(m));
+  assert.ok(/\$\$\('\[data-generating-row\], \[data-clip-row\]\[aria-busy="true"\]'\)/.test(m), 'hàng đang tạo giao diện mới');
+  assert.ok(/ban: !!nutDung\(\) \|\| \(!giaoDienMoi\(\) && !g && !!oChat\(\)\)/.test(m), 'ô trống không có nút Send không phải là bận');
+  const l = docNguon('src/main/luong-nhac.js');
+  assert.ok(/if \(dauXong && dauXong === xongTruoc\) return \{ ok: true, the: t\.the \};/.test(l));
+  assert.ok(/const tl = bai\.every\(\(b\) => b\.giay > 0\) \? \{\}/.test(l), 'có thời lượng trên hàng thì khỏi đọc file nghe thử');
+  assert.ok(/const p = await this\._chanDoan\(`nhac-\$\{job\.so\}`\);/.test(l));
+  const mj = docNguon('main.js');
+  assert.ok(/luuChanDoan: \(ten, html\) => ghiChanDoan\('chan-doan-nhac', ten, html\)/.test(mj) && /'chan-doan-drive', 'chan-doan-nhac'\]/.test(mj));
+});
 test('1.8.5 điều phối: luồng Flow Music biết các bài đã lưu cho việc khác (baiDaLay)', () => {
   const s = docNguon('src/main/dieu-phoi.js');
   assert.ok(/baiDaLay: \(\) => this\.viec\.filter\(\(v\) => v !== j && v\.nhacPhien && v\.nhacPhien\.chon && v\.nhacPhien\.chon\.id\)\.map\(\(v\) => v\.nhacPhien\.chon\.id\)/.test(s));

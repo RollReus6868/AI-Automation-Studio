@@ -41,7 +41,7 @@ class LuongNhac {
    */
   constructor(o) {
     Object.assign(this, { id: o.id, taiKhoan: o.taiKhoan, wc: o.wc, nguon: o.nguon, url: o.url,
-      choTaiVe: o.choTaiVe, log: o.log || (() => {}) });
+      choTaiVe: o.choTaiVe, log: o.log || (() => {}), luuChanDoan: o.luuChanDoan || null });
     this.nen = 'fmusic';
     this.viec = null;
     this.huy = 0;
@@ -110,12 +110,25 @@ class LuongNhac {
     this.viec = job;
     const huyLuc = this.huy;
     try {
-      return await this._chay(job, ctx, huyLuc);
+      const r = await this._chay(job, ctx, huyLuc);
+      // Lỗi trên trang (không phải dừng tay / hết lượt / chưa đăng nhập) → lưu HTML trang để soi (chan-doan-nhac).
+      if (r && !r.ok && !r.dung && !r.hetLuot && !r.canDangNhap && this.luuChanDoan) {
+        const p = await this._chanDoan(`nhac-${job.so}`);
+        if (p) { r.loi = `${r.loi} — tệp chẩn đoán: ${p}`; }
+      }
+      return r;
     } catch (err) {
       return { ok: false, loi: `Lỗi luồng Flow Music: ${err.message}` };
     } finally {
       this.viec = null;
     }
+  }
+
+  async _chanDoan(ten) {
+    try {
+      const html = await this.goi('document.documentElement.outerHTML.slice(0, 3000000)', 8000);
+      return html ? this.luuChanDoan(ten, `<!-- ${new Date().toISOString()} ${this.id} -->\n${html}`) : '';
+    } catch (_) { return ''; }
   }
 
   /** Chờ trang có ô chat hoặc báo cần đăng nhập. */
@@ -182,8 +195,10 @@ class LuongNhac {
       const kq = await this._choBai(job, ctx, huyLuc, phien, truoc);
       if (!kq.ok) return kq;
       const bai = kq.the.slice(0, 2);
-      const giay = await this.goi(`window.__fmusic.thoiLuong(${JSON.stringify(bai.map((b) => b.id))})`, 40000).catch(() => ({}));
-      for (const b of bai) b.giay = Number(giay && giay[b.id]) || 0;
+      // Giao diện mới ghi sẵn thời lượng trên hàng bài → khỏi đọc file nghe thử (mỗi bài có thể mất tới 15 s).
+      const tl = bai.every((b) => b.giay > 0) ? {}
+        : ((await this.goi(`window.__fmusic.thoiLuong(${JSON.stringify(bai.map((b) => b.id))})`, 40000).catch(() => ({}))) || {});
+      for (const b of bai) b.giay = Number(tl[b.id]) || b.giay || 0;
       chon = chonBaiDaiHon(bai);
       const kia = bai.find((b) => b !== chon);
       chon.ghiChu = kia ? (chon.giay && kia.giay ? `bài dài hơn: ${mmss(chon.giay)} (bài kia ${mmss(kia.giay)})` : 'không đọc được thời lượng — lấy bài đầu')
@@ -224,13 +239,18 @@ class LuongNhac {
   async _choBai(job, ctx, huyLuc, phien, truoc) {
     const batDau = Date.now();
     const bo = new Set([...(truoc || []), ...this._daLay(ctx)]);   // chỉ nhận bài MỚI của lần gửi này
-    let imTu = 0, daNhac = false, lanCuoiPt = '';
+    let imTu = 0, daNhac = false, lanCuoiPt = '', xongTruoc = '';
     for (const het = Date.now() + ctx.choToiDaGiay * 1000; Date.now() < het;) {
       if (!(await this.ngu(3000, huyLuc))) return { ok: false, dung: true };
       const t = await this.goi(`window.__fmusic.tinhTrang(${JSON.stringify(String(job.prompt))})`, 10000).catch(() => null);
       if (!t) { await this.moTrang(phien.url); continue; }   // trang sập / đứng → mở lại đúng phiên
       t.the = t.the.filter((b) => !bo.has(b.id));
-      if (t.the.length && !t.dangTao.length && !t.ban) return { ok: true, the: t.the };
+      // Xong khi có bài mới, không còn hàng đang tạo, Producer không bận — và giống hệt lần hỏi trước (3 s) để không
+      // bỏ sót bài thứ hai vừa hiện. Không đợi nút Send (giao diện mới không có nút đó khi ô trống).
+      const dauXong = t.the.length && !t.dangTao.length && !t.ban ? t.the.map((b) => b.id).join(',') : '';
+      if (dauXong && dauXong === xongTruoc) return { ok: true, the: t.the };
+      xongTruoc = dauXong;
+      if (dauXong) continue;
       if (t.dangTao.length) {
         const pt = t.dangTao.map((x) => (x.pt === null ? '…' : `${x.pt}%`)).join(' · ');
         if (pt !== lanCuoiPt) { lanCuoiPt = pt; ctx.capNhat({ buoc: `Flow Music đang tạo ${pt}` }); }

@@ -15,6 +15,11 @@
   1.8.6: như trang thật 17/12/2026 — máy chủ bật veCu → mọi địa chỉ KHÔNG có ?side=1 (/, /session, /session?t=true) chuyển
   vào phiên gần nhất của tài khoản (main chat, có sẵn bài cũ); /session?side=1 = side chat trống; veCu 2 → cả ?side=1.
   Nút "New side chat" → /session?side=1.
+  1.8.7: máy chủ bật moi → giao diện mới đo trên trang thật 17/12/2026: tin nhắn [data-quote-role=user|producer], bài trong
+  chat [data-clip-row][aria-label="Play <tên>"] (a[href="/song/<id>"], [data-art-duration], [data-row-actions] có
+  "More options for <tên>"), đang tạo [data-generating-row] (%), cột Library [data-library-panel] nạp trễ 1,5 s với thẻ
+  [data-clip-row][aria-label="Open details for <tên>"] của MỌI bài; ô trống KHÔNG có nút Send ("Add audio or image",
+  "Voice mode"); Producer đang nghĩ → "Stop generating". Mỗi lần gửi 1 bài.
 -->
 <style>
   body { font-family: sans-serif; background: #141414; color: #eee; margin: 0; display: flex; min-height: 100vh; }
@@ -40,6 +45,7 @@
   </div>
   <div id="toast"></div>
 </main>
+<aside id="thuVien" data-library-panel="true"></aside>
 <script>
 (function () {
   window.__fmusicClip = '/fmusic/clips/';   // thời lượng bài: file nghe thử của máy chủ giả
@@ -49,9 +55,12 @@
   if (tk) $('#tk').innerHTML = '<button type="button" aria-label="Settings menu">Tài khoản FREE</button>';
   else { $('#tk').innerHTML = '<a href="#" id="dn">Sign in</a>'; $('#soan').hidden = true; }
   const phienId = () => (location.pathname.match(/\/session\/([^/?#]+)/) || [])[1] || '';
-  let ban = false;
+  let ban = false, moi = false, nghi = false;
   function veNut() {
-    $('#nut').innerHTML = ban ? '<button type="button" aria-label="Stop">■</button>'
+    if (moi) {   // giao diện mới: ô trống không có nút Send; chỉ khi Producer đang nghĩ mới có "Stop generating"
+      $('#nut').innerHTML = '<button type="button" aria-label="Add audio or image">+</button><button type="button" aria-label="Voice mode">◎</button>' +
+        (nghi ? '<button type="button" aria-label="Stop generating">■</button>' : o.value.trim() ? '<button type="submit" aria-label="Send message">↑</button>' : '');
+    } else $('#nut').innerHTML = ban ? '<button type="button" aria-label="Stop">■</button>'
       : '<button type="submit" aria-label="Send message"' + (o.value.trim() ? '' : ' disabled') + '>↑</button>';
     const g = document.querySelector('button[aria-label="Send message"]');
     if (g) g.addEventListener('click', gui);
@@ -71,14 +80,56 @@
   async function hoi() {
     clearTimeout(henHoi);
     const id = phienId();
-    if (!id) return;
+    if (!id) { veThuVien(); henHoi = setTimeout(hoi, 400); return; }
     let p = null;
     try { p = await (await fetch('/__fm/phien/' + id)).json(); } catch (_) {}
     if (p) ve(p);
+    veThuVien();
     henHoi = setTimeout(hoi, 400);
   }
   let veCuoi = '';
+  const dur = (g) => Math.floor(g / 60) + ':' + String(Math.round(g % 60)).padStart(2, '0');
+  function hangChat(c, chuT) {
+    return '<div data-producer-turn="true"><div data-quote-role="producer" data-quote-text="' + esc(c.ten) + '">' +
+      '<div role="button" tabindex="0" aria-label="Play ' + esc(c.ten) + '" data-clip-row="true" data-state="closed"><div></div><div>' +
+      '<button type="button" aria-label="Play ' + esc(c.ten) + '"><span data-art-play="true">▶</span><span data-art-duration="true">' + dur(c.giay) + '</span></button>' +
+      '<div><div><a href="/song/' + c.id + '">' + esc(c.ten) + '</a></div><p data-row-subtext="true">' + dur(c.giay) + ' • ' + esc(chuT) + '</p></div>' +
+      '<div data-row-actions="true"><button type="button" aria-label="Remix ' + esc(c.ten) + '">⟲</button><button type="button" aria-label="More options for ' + esc(c.ten) + '" aria-haspopup="menu">⋯</button></div>' +
+      '</div></div></div></div>';
+  }
+  function veMoi(p) {
+    let h = '';
+    for (const t of p.tin) {
+      h += '<div data-quote-role="user" data-quote-text="' + esc(t.chu.slice(0, 40)) + '">' + esc(t.chu) + '</div>';
+      if (t.trang === 'nghi') h += '<div data-producer-turn="true"><span>Thinking</span></div>';
+      else if (t.trang === 'chu') h += '<div data-producer-turn="true"><div data-quote-role="producer">' + esc(t.traLoi) + '</div></div>';
+      else if (t.trang === 'tao') {
+        h += '<div data-producer-turn="true"><div data-quote-role="producer">Warm strings coming right up.</div>';
+        for (const c of t.clips) h += '<div data-generating-row="true"><span>' + c.pt + '%</span> ' + esc(c.ten) + '</div>';
+        h += '</div>';
+      } else if (t.trang === 'xong') {
+        h += '<div data-producer-turn="true"><div data-quote-role="producer">Warm strings coming right up.</div></div>';
+        for (const c of t.clips) h += hangChat(c, t.chu);
+        h += '<div data-producer-turn="true"><div data-quote-role="producer">Kept the midrange open for your voice-over.</div></div>';
+      }
+    }
+    if (veCuoi !== h && !document.querySelector('[role=menu]')) { veCuoi = h; $('#phien').innerHTML = h; }
+    ban = p.tin.some((t) => t.trang === 'nghi' || t.trang === 'tao');
+    const n2 = p.tin.some((t) => t.trang === 'nghi');
+    if (n2 !== nghi) { nghi = n2; veNut(); }
+  }
+  let thuVienLuc = 0;
+  async function veThuVien() {   // Library nạp trễ (như trang thật) rồi làm mới theo nhịp hỏi
+    if (!moi || !tk || Date.now() < thuVienLuc) return;
+    let r = null;
+    try { r = await (await fetch('/__fm/thu-vien?tk=' + encodeURIComponent(tk))).json(); } catch (_) {}
+    if (!r || document.querySelector('[role=menu]')) return;
+    $('#thuVien').innerHTML = '<h3>Library</h3>' + r.ds.map((c) => '<div role="button" tabindex="0" aria-label="Open details for ' + esc(c.ten) +
+      '" data-clip-row="true" class="the" data-id="' + c.id + '"><a href="/song/' + c.id + '">' + esc(c.ten) + '</a><span data-art-duration="true">' + dur(c.giay) +
+      '</span><button type="button" aria-label="More options for ' + esc(c.ten) + '" aria-haspopup="menu">⋯</button></div>').join('');
+  }
   function ve(p) {
+    if (moi) return veMoi(p);
     let h = '';
     for (const t of p.tin) {
       h += '<div class="nguoi">' + esc(t.chu) + '</div>';
@@ -120,10 +171,11 @@
     const nut = e.target.closest && e.target.closest('button[aria-label^="More options for"]');
     if (!nut) { if (!(e.target.closest && e.target.closest('[role=menu]'))) dongMenu(); return; }
     dongMenu();
-    const the = nut.closest('.the');
+    const the = nut.closest('.the, [data-clip-row]');
     const r = nut.getBoundingClientRect();
     const m = taoMenu([['Remix', 1], ['Details', 1], ['Download', 1], ['Share...', 1], ['Create video'], ['Split stems'], ['Delete']], r.right, r.top);
-    m.dataset.id = the.dataset.id; m.dataset.ten = the.getAttribute('aria-label').replace('Open details for ', '');
+    m.dataset.id = the.dataset.id || the.querySelector('a[href*="/song/"]').getAttribute('href').split('/song/')[1];
+    m.dataset.ten = nut.getAttribute('aria-label').replace('More options for ', '');
   }, true);
   async function moMenuCon(dl) {
     if (document.querySelectorAll('[role=menu]').length > 1) return;
@@ -155,6 +207,8 @@
   });
   $('#moi').addEventListener('click', () => { location.href = '/fmusic/session?side=1'; });
   window.addEventListener('popstate', hoi);
+  thuVienLuc = Date.now() + 1500;
+  fetch('/__fm/kieu').then((r) => r.json()).catch(() => ({})).then((k) => { moi = !!(k && k.moi); veNut(); });
   veNut();
   // Tài khoản đã đăng nhập: máy chủ bảo vào phiên cũ thì đổi địa chỉ sang phiên đó TRƯỚC khi hiện ô chat.
   if (tk && !phienId()) {

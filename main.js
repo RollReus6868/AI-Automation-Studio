@@ -555,7 +555,7 @@ function taoLuong(tk, stt, duAnId) {
     w.webContents.once('destroyed', () => wcNhac.delete(wcId));
     if (xemLuong) w.showInactive();
     const l = new LuongNhac({ id, taiKhoan: tk, wc: w.webContents, nguon: NGUON_NHAC, url: NHAC_URL, log,
-      choTaiVe: (ms) => choTaiVeNhac(w.webContents, ms) });
+      choTaiVe: (ms) => choTaiVeNhac(w.webContents, ms), luuChanDoan: (ten, html) => ghiChanDoan('chan-doan-nhac', ten, html) });
     viewCuaLuong.set(l, w);
     return l;
   }
@@ -756,7 +756,7 @@ function moiTruongDonDep() {
     dangMo: phienDangMo(),
     fileViec: dieuPhoi.viec.flatMap((j) => [...(j.files || []), ...(j.thamChieu || [])]).filter((f) => typeof f === 'string'),
     duAnIds: dieuPhoi.duAn.map((d) => d.id),
-    thuMucChanDoan: ['chan-doan-flow', 'chan-doan-muse', 'chan-doan-drive'].map(thuMucChanDoan),
+    thuMucChanDoan: ['chan-doan-flow', 'chan-doan-muse', 'chan-doan-drive', 'chan-doan-nhac'].map(thuMucChanDoan),
     phienBan: pkg.version
   };
 }
@@ -939,6 +939,17 @@ function dongCuaSoTay() {
   if (cuaSoTay && !cuaSoTay.isDestroyed()) cuaSoTay.close();
 }
 
+/** Ghi một tệp HTML chẩn đoán vào thư mục `ten` (Tài liệu/AI Automation Studio/<ten>); trả đường dẫn, lỗi → ''. */
+function ghiChanDoan(thuMuc, ten, html) {
+  try {
+    const d = thuMucChanDoan(thuMuc);
+    fs.mkdirSync(d, { recursive: true });
+    const t = new Date(), so = (n) => String(n).padStart(2, '0');
+    const p = path.join(d, `${ten}-${t.getFullYear()}${so(t.getMonth() + 1)}${so(t.getDate())}-${so(t.getHours())}${so(t.getMinutes())}${so(t.getSeconds())}.html`);
+    fs.writeFileSync(p, html, 'utf8');
+    return p;
+  } catch (_) { return ''; }
+}
 function thuMucChanDoan(ten) {
   return process.env.MUSE_DATA_DIR ? path.join(app.getPath('userData'), ten) : path.join(app.getPath('documents'), 'AI Automation Studio', ten);
 }
