@@ -124,6 +124,8 @@ module.exports = function e2eMotion({ win, app, motion }) {
       if (process.env.MT_ANH) { win.setSize(1440, 900); await ngu(400); }
 
       ghi('-- 4. Bỏ / Lấy lại / Tạo lại một cảnh');
+      // Giao diện gom trạng thái (≥2 s khi cửa sổ không tiêu điểm): chờ nút Bỏ BẬT rồi mới bấm, đừng bấm lúc còn "đang chạy".
+      await cho(() => js("(() => { const b = document.querySelector('#mtBang [data-mt=bo][data-so=\\'9\\']'); return !!b && !b.disabled; })()"), 10000, 'nút Bỏ cảnh 9 bật');
       kiem(await bam('#mtBang [data-mt=bo][data-so="9"]'), 'bấm Bỏ cảnh 9');
       await cho(() => canh(9).trangThai === 'bo', 5000, 'cảnh 9 Đã bỏ');
       kiem(canh(9).trangThai === 'bo' && !fs.existsSync(path.join(goc, 'Videos', '0009.mp4')) && fs.existsSync(path.join(goc, 'Videos', '_bo', '0009.mp4')), 'Bỏ: video cảnh 9 vào _bo');
