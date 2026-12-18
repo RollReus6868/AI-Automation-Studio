@@ -4872,7 +4872,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
   test('1.6.0 Footage: trang Footage trong thanh trái + TEN_TRANG + vòng ẩn/hiện; lệnh có trong LENH; không tải Storyblocks bằng máy; ảnh nhỏ https được hiện', () => {
     const html = docNguon('src/ui/index.html', true), ui = docNguon('src/ui/app.js'), m = docNguon('main.js'), f = docNguon('src/main/footage.js', true);
     assert.ok(/data-trang="footage"/.test(html) && /id="trang-footage"/.test(html));
-    assert.ok(/footage: 'Footage'/.test(ui) && /\['dashboard', 'footage', 'motion', 'nhanvat'/.test(ui) && /if \(trang === 'footage'\) napFootage\(\);/.test(ui) && /if \(U\.trang === 'footage'\) veFootage\(\);/.test(ui));
+    assert.ok(/footage: 'Footage'/.test(ui) && /\['dashboard', 'footage', ('amthanh', )?'motion', 'nhanvat'/.test(ui) && /if \(trang === 'footage'\) napFootage\(\);/.test(ui) && /if \(U\.trang === 'footage'\) veFootage\(\);/.test(ui));
     for (const l of ['footageDatCaiDat', 'footageMoFile', 'footageNapTep', 'footageChonThuMuc', 'footageChay', 'footageDung', 'footageDoi', 'footageBo', 'footageLayLai', 'footageXoaDs']) {
       assert.ok(new RegExp(`\\n  ${l}: `).test(m), `LENH.${l}`);
     }
@@ -5556,6 +5556,256 @@ test('1.8.4 trang Muse: khung video có nút mở (data-hatch-video-wrapper) tí
   assert.ok(/if \(dung\[i\]\.loai !== 'video' \|\| dung\[i\]\.b64\) continue;\n\s*const tot = await this\.videoDayDu\(job, dung\[i\]\)/.test(l));
   assert.ok(/dung = dung\.filter\(\(f\) => f\.b64\);/.test(l));
 });
+
+console.log('\n── 1.9.0 Âm thanh theo _am_thanh.xlsx (Freesound / ElevenLabs) ─────');
+{
+  const os = require('os');
+  const A = require('../src/main/am-thanh');
+  const DB9 = require('../src/main/dashboard');
+  const mp3 = fs.readFileSync(path.join(__dirname, 'fixture-giong.mp3'));
+  const giaStore = (data = {}) => ({ data, set(o) { Object.assign(this.data, o); } });
+  const traLoi = (status, body, hdr = {}) => ({ ok: status >= 200 && status < 300, status, headers: { get: (k) => hdr[k.toLowerCase()] || null },
+    json: async () => (typeof body === 'string' ? JSON.parse(body) : body), arrayBuffer: async () => (Buffer.isBuffer(body) ? body.buffer.slice(body.byteOffset, body.byteOffset + body.length) : new ArrayBuffer(0)) });
+  /** Freesound / ElevenLabs giả. kq(q, filter) → danh sách tiếng { id, name, duration, license?, tags? }. */
+  const giaApi = (o = {}) => {
+    const g = { goi: [], tai: [], tao: [] };
+    g.fetch = async (url, opt = {}) => {
+      const u = new URL(url);
+      if (u.pathname === '/apiv2/search/') {
+        const q = u.searchParams.get('query'), f = u.searchParams.get('filter');
+        g.goi.push({ q, f, auth: (opt.headers || {}).Authorization, fields: u.searchParams.get('fields') });
+        if (o.fs401) return traLoi(401, { detail: 'Invalid token' });
+        if ((opt.headers || {}).Authorization !== 'Token FS-KHOA-1234') return traLoi(401, { detail: 'Invalid token' });
+        const ds = (o.kq || (() => []))(q, f);
+        return traLoi(200, { count: ds.length, next: null, previous: null, results: ds.map((s) => ({ license: 'http://creativecommons.org/publicdomain/zero/1.0/', tags: [], username: `tg${s.id}`,
+          url: `https://freesound.org/people/tg${s.id}/sounds/${s.id}/`, previews: { 'preview-hq-mp3': `http://cdn.gia/previews/${s.id}-hq.mp3`, 'preview-lq-mp3': `http://cdn.gia/previews/${s.id}-lq.mp3` }, ...s })) });
+      }
+      if (u.hostname === 'cdn.gia') { g.tai.push(u.pathname); return (o.hongTai || []).some((x) => u.pathname.includes(x)) ? traLoi(404, Buffer.alloc(0)) : traLoi(200, mp3); }
+      if (u.pathname === '/v1/sound-generation') {
+        const than = JSON.parse(opt.body);
+        g.tao.push({ ...than, khoa: opt.headers['xi-api-key'], fmt: u.searchParams.get('output_format'), method: opt.method });
+        if (opt.headers['xi-api-key'] !== 'EL-KHOA-5678') return traLoi(401, { detail: { status: 'invalid_api_key', message: `Invalid API key EL-sai` } });
+        if (o.elHet) return traLoi(401, { detail: { status: 'quota_exceeded', message: 'This request exceeds your quota' } });
+        return traLoi(200, mp3);
+      }
+      return traLoi(404, {});
+    };
+    return g;
+  };
+  const tao = (o = {}) => {
+    const g = giaApi(o);
+    const store = o.store || giaStore();
+    const nk = [];
+    const am = new A.QuanLyAmThanh({ store, log: (m, c) => nk.push(`[${m}] ${c}`), fetch: g.fetch, ngu: async () => {}, goc: { freesound: 'http://fs.gia', elevenlabs: 'http://el.gia' } });
+    return { am, g, store, nk };
+  };
+  const thuMucMau = () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'amthanh-'));
+    const tep = path.join(d, 'After_50_A3_am_thanh.xlsx');
+    fs.copyFileSync(path.join(__dirname, 'fixture-am-thanh.xlsx'), tep);
+    return { d, tep };
+  };
+  // Mỗi câu tìm có 3 tiếng riêng (id theo câu) — đủ cho 2 bản mỗi tiếng.
+  let soId = 1000;
+  const idCau = new Map();
+  const kqMau = (q) => {
+    if (!idCau.has(q)) idCau.set(q, [++soId, ++soId, ++soId]);
+    const dai = /wind|breeze/.test(q) ? 40 : 2.5;
+    return idCau.get(q).map((id, i) => ({ id, name: `${q} take ${i + 1}`, duration: dai, tags: q.split(' ') }));
+  };
+
+  test('âm thanh: đọc _am_thanh.xlsx — chỉ dòng hiệu ứng, gom theo cụm từ khoá đầu, bỏ nối/ngắt nhạc + dòng đã chỉ file, báo dòng lỗi', () => {
+    const r = A.docFileAmThanh(path.join(__dirname, 'fixture-am-thanh.xlsx'));
+    assert.deepStrictEqual(r.muc.map((m) => [m.ten, m.loai, m.canh.join(',')]), [['wheat field wind ambience', 'NEN', '1'], ['deep cinematic boom', 'NHAN', '3,16'],
+      ['soft whoosh transition', 'CHUYEN', '4,9'], ['short riser', 'DAN', '10'], ['wooden door creak', 'SFX', '12'], ['raven caw distant', 'SFX', '20']]);
+    assert.deepStrictEqual(r.muc[2].tuKhoa, ['soft whoosh transition', 'swoosh'], 'dòng thứ hai cùng tiếng thêm cụm từ khoá mới');
+    assert.strictEqual(r.boQua, 3);
+    assert.strictEqual(r.loi.length, 3);
+    assert.ok(/"abc" không phải số/.test(r.loi[0]) && /loại "BAY" lạ/.test(r.loi[1]) && /chưa có từ khoá/.test(r.loi[2]), r.loi.join(' | '));
+    // csv, tên cột có dấu
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'amcsv-'));
+    fs.writeFileSync(path.join(d, 'x_am_thanh.csv'), 'Cảnh;Loại;Từ khoá\n7;SFX;Rain on Roof!\n8;LANG_NHAC;\n');
+    const c = A.docFileAmThanh(path.join(d, 'x_am_thanh.csv'));
+    assert.deepStrictEqual([c.muc.length, c.muc[0].ten, c.boQua], [1, 'rain on roof', 1]);
+  });
+
+  test('âm thanh: tên file = cụm từ khoá đầu (không dấu, an toàn trên Windows), khớp được với CapCut Draft Studio; câu tìm từ cụ thể tới rộng', () => {
+    assert.strictEqual(A.tenTuCum('Wooden Door: creak / open?'), 'wooden door creak open');
+    assert.strictEqual(A.tenTuCum('Tiếng gió đêm'), 'tieng gio dem');
+    assert.deepStrictEqual([A.tenBan('short riser', 0), A.tenBan('short riser', 1)], ['short riser.mp3', 'short riser 2.mp3']);
+    assert.deepStrictEqual(A.cauTim({ tuKhoa: ['soft whoosh transition', 'swoosh'] }), ['soft whoosh transition', 'swoosh', 'whoosh']);
+    assert.deepStrictEqual(A.cauTim({ tuKhoa: ['large wooden door creak open'] }), ['large wooden door creak open', 'large wooden', 'creak open']);
+    assert.strictEqual(A.tenDanhSach('/x/After_50_A3_am_thanh.xlsx'), 'After_50_A3');
+    assert.ok(A.laCC0('http://creativecommons.org/publicdomain/zero/1.0/') && A.laCC0('Creative Commons 0') && !A.laCC0('http://creativecommons.org/licenses/by/4.0/'));
+    const ds = A.chuanFreesound({ results: [{ id: 1, name: 'a', duration: 1.23, license: 'http://creativecommons.org/licenses/by-nc/4.0/', previews: { 'preview-hq-mp3': 'u1' } },
+      { id: 2, name: 'b', duration: 2, license: 'http://creativecommons.org/publicdomain/zero/1.0/', previews: {} },
+      { id: 3, name: 'c', duration: 2.04, license: 'Creative Commons 0', previews: { 'preview-lq-mp3': 'u3' }, username: 'x', tags: ['Door'] }] });
+    assert.deepStrictEqual(ds.map((x) => [x.id, x.url, x.giay, x.tacGia]), [['freesound-3', 'u3', 2, 'x']], 'chỉ CC0 có bản nghe thử');
+  });
+
+  testAsync('âm thanh: Tải âm thanh qua Freesound — tìm CC0 đúng độ dài từng loại, khoá ở Authorization, 2 bản cho tiếng nhiều cảnh, ghi nguồn, mở lại giữ', async () => {
+    const { d, tep } = thuMucMau();
+    const { am, g, store, nk } = tao({ kq: kqMau });
+    assert.ok(/Chưa có khoá API Freesound hay ElevenLabs/.test(am.loiTruocChay() || 'Chưa mở') || /Chưa mở/.test(am.loiTruocChay()));
+    am.datCaiDat({ freesoundKey: ' FS-KHOA-1234 ' });
+    const n = am.napTep(tep);
+    assert.ok(n.ok && n.so === 6 && n.boQua === 3 && n.loi.length === 3, JSON.stringify(n));
+    assert.strictEqual(am.ds.thuMuc, path.join(d, 'SFX'));
+    const r = await am.chay();
+    assert.deepStrictEqual([r.xong, r.hong], [6, 0], nk.join('\n'));
+    const sfx = fs.readdirSync(path.join(d, 'SFX')).sort();
+    assert.deepStrictEqual(sfx, ['deep cinematic boom 2.mp3', 'deep cinematic boom.mp3', 'nguon-am-thanh.txt', 'raven caw distant.mp3', 'short riser.mp3',
+      'soft whoosh transition 2.mp3', 'soft whoosh transition.mp3', 'wheat field wind ambience.mp3', 'wooden door creak.mp3']);
+    assert.ok(sfx.filter((f) => f.endsWith('.mp3')).every((f) => fs.statSync(path.join(d, 'SFX', f)).size === mp3.length));
+    assert.ok(g.goi.every((x) => x.auth === 'Token FS-KHOA-1234'), 'khoá gửi ở Authorization: Token');
+    assert.ok(g.goi.every((x) => /license:"Creative Commons 0"/.test(x.f)), 'chỉ tìm tiếng CC0');
+    const loc = (q) => g.goi.find((x) => x.q === q).f;
+    assert.ok(/duration:\[8 TO 180\]/.test(loc('wheat field wind ambience')) && /duration:\[0\.2 TO 4\]/.test(loc('soft whoosh transition')), 'độ dài theo loại');
+    assert.ok(g.tai.every((p) => /-hq\.mp3$/.test(p)), 'tải bản nghe thử chất lượng cao');
+    const boom = am.ds.muc.find((m) => m.khoa === 'deep cinematic boom');
+    assert.ok(boom.ban.length === 2 && boom.ban[0].id !== boom.ban[1].id, 'hai bản khác nhau');
+    assert.strictEqual(am.ds.muc.find((m) => m.khoa === 'short riser').ban.length, 1, 'tiếng một cảnh: một bản');
+    const nguon = fs.readFileSync(path.join(d, 'SFX', 'nguon-am-thanh.txt'), 'utf8');
+    assert.ok(/^deep cinematic boom\.mp3\tFreesound\ttg\d+\thttp:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/\thttps:\/\/freesound\.org\/people\/tg\d+\/sounds\/\d+\/\tcảnh 3, 16$/m.test(nguon), nguon);
+    assert.ok(/thương mại/.test(nguon));
+    // trạng thái gửi giao diện: không lộ khoá, không gửi ứng viên
+    const st = JSON.stringify(am.trangThai());
+    assert.ok(!st.includes('FS-KHOA-1234') && /"freesoundDuoi":"1234"/.test(st) && !/ungVien/.test(st));
+    // chạy lại: không tải gì nữa
+    const truoc = g.tai.length;
+    const r2 = await am.chay();
+    assert.deepStrictEqual([r2.xong, g.tai.length], [0, truoc]);
+    // mở danh sách khác rồi mở lại → giữ trạng thái Đã có
+    const t2 = path.join(d, 'Khac_am_thanh.xlsx');
+    fs.copyFileSync(tep, t2);
+    am.napTep(t2);
+    am.napTep(tep);
+    assert.ok(am.ds.muc.every((m) => m.trangThai === 'xong'), 'mở lại file cũ giữ trạng thái');
+    assert.ok(Object.keys(store.data.amThanhLichSu).length === 1, 'lịch sử ghi danh sách đã có tiếng');
+  });
+
+  testAsync('âm thanh: tiếng của dự án gần đây không bị lấy lại; Freesound không có → ElevenLabs tạo; hết lượt / sai khoá → báo lỗi che khoá', async () => {
+    const a = thuMucMau(), b = thuMucMau();
+    const store = giaStore();
+    const x = tao({ kq: kqMau, store });
+    x.am.datCaiDat({ freesoundKey: 'FS-KHOA-1234' });
+    x.am.napTep(a.tep);
+    await x.am.chay();
+    const daDung = new Set(x.am.ds.muc.flatMap((m) => m.ban.map((v) => v.id)));
+    const y = tao({ kq: kqMau, store });
+    y.am.napTep(b.tep);
+    await y.am.chay();
+    const moi = y.am.ds.muc.flatMap((m) => m.ban.map((v) => v.id));
+    const trung = moi.filter((id) => daDung.has(id));
+    // mỗi câu tìm chỉ có 3 tiếng: tiếng 2 bản đã dùng 2 → còn 1 tiếng mới; tiếng 1 bản còn 2
+    assert.deepStrictEqual(trung, [], `không dùng lại tiếng của dự án trước (${trung})`);
+    const boom = y.am.ds.muc.find((m) => m.khoa === 'deep cinematic boom');
+    assert.strictEqual(boom.trangThai, 'xong');
+    // cachDuAn = 0 → được dùng lại
+    y.am.datCaiDat({ cachDuAn: 0 });
+    assert.strictEqual(y.am.tiengDuAnGan(y.am.ds).size, 0);
+
+    // Freesound không có tiếng nào → ElevenLabs tạo (nguồn tự động)
+    const c = thuMucMau();
+    const z = tao({ kq: (q) => (/riser|whoosh|swoosh/.test(q) ? [] : kqMau(q)) });
+    z.am.datCaiDat({ freesoundKey: 'FS-KHOA-1234', elevenKey: 'EL-KHOA-5678', soBan: 1 });
+    z.am.napTep(c.tep);
+    const r = await z.am.chay();
+    assert.deepStrictEqual([r.xong, r.hong], [6, 0], z.nk.join('\n'));
+    assert.deepStrictEqual(z.g.tao.map((t) => [t.text.split(' — ')[0], t.duration_seconds, !!t.loop, t.fmt, t.method, t.khoa]),
+      [['soft whoosh transition, swoosh', 1.5, false, 'mp3_44100_128', 'POST', 'EL-KHOA-5678'], ['short riser', 3, false, 'mp3_44100_128', 'POST', 'EL-KHOA-5678']]);
+    const whoosh = z.am.ds.muc.find((m) => m.khoa === 'soft whoosh transition');
+    assert.ok(whoosh.ban.length === 1 && whoosh.ban[0].nguon === 'elevenlabs' && fs.existsSync(path.join(c.d, 'SFX', 'soft whoosh transition.mp3')));
+    // chỉ ElevenLabs: tiếng nền xin vòng lặp 22 giây
+    const e = thuMucMau();
+    const w = tao({ kq: kqMau });
+    w.am.datCaiDat({ elevenKey: 'EL-KHOA-5678', nguon: 'elevenlabs', soBan: 1 });
+    w.am.napTep(e.tep);
+    await w.am.chay();
+    assert.ok(w.g.goi.length === 0 && w.g.tao.length === 6, 'chỉ ElevenLabs: không gọi Freesound');
+    const nen = w.g.tao.find((t) => /wheat/.test(t.text));
+    assert.ok(nen.loop === true && nen.duration_seconds === 22 && /looping background ambience/.test(nen.text), JSON.stringify(nen));
+    assert.ok(!('duration_seconds' in w.g.tao.find((t) => /wooden door/.test(t.text))), 'tiếng vật: để ElevenLabs tự đoán độ dài');
+    // ElevenLabs hết credit + Freesound sai khoá → Lỗi có lý do, không lộ khoá
+    const h = thuMucMau();
+    const v = tao({ kq: kqMau, elHet: true, fs401: true });
+    v.am.datCaiDat({ freesoundKey: 'FS-KHOA-1234', elevenKey: 'EL-KHOA-5678', soBan: 1 });
+    v.am.napTep(h.tep);
+    const rv = await v.am.chay();
+    assert.deepStrictEqual([rv.xong, rv.hong], [0, 6]);
+    const m0 = v.am.ds.muc[0];
+    assert.ok(m0.trangThai === 'loi' && /ElevenLabs hết credit/.test(m0.loi), m0.loi);
+    assert.ok(!JSON.stringify(v.am.trangThai()).includes('EL-KHOA-5678') && !v.nk.join('\n').includes('FS-KHOA-1234'));
+  });
+
+  testAsync('âm thanh: Đổi tiếng (file cũ vào _bo, tiếng khác), Bỏ / Lấy lại, bỏ qua file có sẵn, file mất → tải lại, tải hỏng → thử tiếng kế', async () => {
+    const { d, tep } = thuMucMau();
+    fs.mkdirSync(path.join(d, 'SFX'));
+    fs.writeFileSync(path.join(d, 'SFX', 'short riser.mp3'), mp3);   // bạn tự đặt
+    const { am, g } = tao({ kq: kqMau, hongTai: [`/${kqMau('raven caw distant')[0].id}-`] });
+    am.datCaiDat({ freesoundKey: 'FS-KHOA-1234', soBan: 1 });
+    am.napTep(tep);
+    const r = await am.chay();
+    assert.deepStrictEqual([r.xong, r.boQua, r.hong], [5, 1, 0]);
+    const riser = am.ds.muc.find((m) => m.khoa === 'short riser');
+    assert.ok(riser.ban[0].coSan && !g.goi.some((x) => /riser/.test(x.q)), 'file có sẵn: không tìm');
+    const quaB = am.ds.muc.find((m) => m.khoa === 'raven caw distant').ban[0];
+    assert.strictEqual(quaB.id, `freesound-${kqMau('raven caw distant')[1].id}`, 'tải tiếng đầu hỏng → tiếng kế');
+    const door = am.ds.muc.find((m) => m.khoa === 'wooden door creak');
+    const cu = door.ban[0].id;
+    const rd = await am.doi('wooden door creak');
+    assert.ok(rd.ok, JSON.stringify(rd));
+    assert.ok(door.ban[0].id !== cu && fs.existsSync(path.join(d, 'SFX', '_bo', 'wooden door creak.mp3')) && fs.existsSync(path.join(d, 'SFX', 'wooden door creak.mp3')));
+    assert.ok(am.bo('wooden door creak').ok && door.trangThai === 'bo' && !fs.existsSync(path.join(d, 'SFX', 'wooden door creak.mp3')));
+    assert.ok(/nguon-am-thanh/.test(fs.readdirSync(path.join(d, 'SFX')).join()) && !/wooden door creak/.test(fs.readFileSync(path.join(d, 'SFX', 'nguon-am-thanh.txt'), 'utf8').split('\n').slice(3).join('\n').replace(/^.*\tcảnh 12$/m, (l) => (/wooden/.test(l) && door.trangThai !== 'bo' ? l : ''))));
+    assert.ok(am.layLai('wooden door creak').ok && door.trangThai === 'xong' && fs.existsSync(path.join(d, 'SFX', 'wooden door creak.mp3')));
+    // file bị xoá ngoài app → lần chạy sau tải lại
+    fs.rmSync(path.join(d, 'SFX', 'deep cinematic boom.mp3'));
+    const r3 = await am.chay();
+    assert.ok(r3.xong === 1 && fs.existsSync(path.join(d, 'SFX', 'deep cinematic boom.mp3')), JSON.stringify(r3));
+  });
+
+  test('âm thanh: Dashboard nhận "_am_thanh.xlsx", đếm tiếng đã có trong SFX, chạy / dừng qua trang Âm thanh', () => {
+    assert.ok(DB9.THU_TU.includes('amthanh') && DB9.MUC.amthanh.taoThuMuc === 'SFX' && DB9.DASH_MAC_DINH.muc.amthanh.bat === true);
+    const { d } = thuMucMau();
+    fs.writeFileSync(path.join(d, 'x - prompt anh.txt'), 'a\n');
+    assert.deepStrictEqual(Object.keys(DB9.timTepDauVao(d)).sort(), ['amthanh', 'anh']);
+    const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'amchi-'));
+    fs.copyFileSync(path.join(__dirname, 'fixture-am-thanh.xlsx'), path.join(d2, 'Video âm thanh.xlsx'));
+    assert.deepStrictEqual(Object.keys(DB9.timTepDauVao(d2)), ['amthanh'], 'tên có dấu "âm thanh"');
+    fs.mkdirSync(path.join(d, 'SFX'));
+    fs.writeFileSync(path.join(d, 'SFX', 'short riser.mp3'), mp3);
+    const dp = { duAn: [{ id: 'da1', ten: path.basename(d) }], viec: [], duAnChay: new Set(), cd: () => ({}), datCaiDat() {}, datThuMucVideoDuAn() {}, datThuMucQuet() {},
+      taoDuAn: (ten) => ({ id: 'da1', ten }) };
+    const store = giaStore();
+    const am = { ds: null, dangChay: false, nap: [], napTep(t, th) { this.ds = { tep: t, thuMuc: th, muc: [] }; this.nap.push([t, th]); return { ok: true }; }, datThuMuc(t) { this.ds.thuMuc = t; },
+      loiTruocChay() { return null; }, async chay() { this.daChay = (this.daChay || 0) + 1; return { ok: true }; }, dungLai() { this.dungGoi = true; } };
+    const db = new DB9.QuanLyDashboard({ store, dieuPhoi: dp, motion: { dangChay: false, ds: null }, footage: { dangChay: false, ds: null }, amThanh: am, log: () => {}, bao: () => {} });
+    db.luu({ goc: d, lienKet: { [d]: { duAn: 'da1' } } });
+    const st = db.trangThai();
+    assert.deepStrictEqual([st.muc.amthanh.tong, st.muc.amthanh.xong, st.muc.amthanh.ten], [6, 1, 'Âm thanh (SFX)']);
+    assert.strictEqual(st.thuMuc.amthanh, path.join(d, 'SFX'));
+    db.luu({ dang: { batDau: 1, muc: {} } });
+    db._batDauMuc('amthanh');
+    assert.deepStrictEqual(am.nap[0], [path.join(d, 'After_50_A3_am_thanh.xlsx'), path.join(d, 'SFX')]);
+    assert.strictEqual(am.daChay, 1);
+    am.dangChay = true;
+    assert.strictEqual(db._dangChayMuc('amthanh'), true);
+    db._dungMuc('amthanh', true);
+    assert.ok(am.dungGoi, 'tắt mục giữa lượt → dừng tải âm thanh');
+  });
+
+  test('âm thanh: trang Âm thanh trong thanh trái + TEN_TRANG + vòng ẩn/hiện; lệnh có trong LENH; main truyền amThanh cho Dashboard và bài kiểm; e2e chạy trên CI', () => {
+    const html = docNguon('src/ui/index.html', true), ui = docNguon('src/ui/app.js'), m = docNguon('main.js');
+    assert.ok(/data-trang="amthanh"/.test(html) && /id="trang-amthanh"/.test(html) && /data-icon="volume-2"/.test(html));
+    assert.ok(/amthanh: 'Âm thanh'/.test(ui) && /\['dashboard', 'footage', 'amthanh', 'motion'/.test(ui) && /if \(trang === 'amthanh'\) napAmThanh\(\);/.test(ui) && /if \(U\.trang === 'amthanh'\) veAmThanh\(\);/.test(ui));
+    for (const l of ['amDatCaiDat', 'amMoFile', 'amNapTep', 'amChonThuMuc', 'amChay', 'amDung', 'amDoi', 'amBo', 'amLayLai', 'amXoaDs']) assert.ok(new RegExp(`\\n  ${l}: `).test(m), `LENH.${l}`);
+    assert.ok(/amThanh: amThanh \? amThanh\.trangThai\(\) : null/.test(m) && /new QuanLyDashboard\(\{ store, dieuPhoi, motion, footage, amThanh,/.test(m) && /footage, motion, dashboard, amThanh \}\)/.test(m));
+    assert.ok(/AM_FREESOUND_URL/.test(m) && /AM_ELEVEN_URL/.test(m));
+    for (const w of ['build-windows.yml', 'build-mac.yml']) assert.ok(/run: node tests\/e2e\.js amthanh/.test(docNguon(`.github/workflows/${w}`, true)), `${w} chạy e2e amthanh`);
+    assert.ok(/AMTHANH \? 'tests\/am-thanh-e2e-chay\.js'/.test(docNguon('tests/e2e.js', true)));
+  });
+}
 
 Promise.all(choAsync).then(() => {
   console.log('\n──────────────────────────────────────────────');

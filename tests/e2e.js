@@ -17,6 +17,9 @@
 //                             (cài đặt, mở _motion.xlsx, Tạo video, video AI cũ vào _bo, Bỏ / Lấy lại / Tạo lại, Dừng giữa chừng).
 // node tests/e2e.js dashboard — 1.8.0: dự án tổng → Chạy tất cả (Muse giả, API footage giả, Remotion thật), báo cáo, hẹn giờ;
 //                             kịch bản tests/dashboard-e2e-chay.js.
+// node tests/e2e.js amthanh — 1.9.0: API Freesound / ElevenLabs giả (/freesound/…, /eleven/…); kịch bản tests/am-thanh-e2e-chay.js
+//                             (khoá API qua giao diện, mở _am_thanh.xlsx, Tải âm thanh vào SFX, Đổi tiếng, Bỏ, ElevenLabs khi Freesound
+//                             không có, Dashboard chạy mục Âm thanh).
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -33,6 +36,7 @@ const DONDEP = process.argv[2] === 'dondep';
 const FOOTAGE = process.argv[2] === 'footage';   // 1.6.0
 const MOTION = process.argv[2] === 'motion';     // 1.7.0
 const DASH = process.argv[2] === 'dashboard';    // 1.8.0
+const AMTHANH = process.argv[2] === 'amthanh';   // 1.9.0
 const fixture = fs.readFileSync(path.join(__dirname, 'fixture-muse.html'));
 const trangFlow = fs.readFileSync(path.join(__dirname, 'flow-gia', 'trang-flow.html'));
 const trangNhac = fs.readFileSync(path.join(__dirname, 'fixture-flowmusic.html'));
@@ -198,8 +202,44 @@ function footageApi(req, res, goc) {
   }
   json({ loi: 'khong-co' }, 404);
 }
+// 1.9.0 API Freesound / ElevenLabs giả: tìm (đúng hình dạng JSON của /apiv2/search/), bản nghe thử là tests/fixture-giong.mp3.
+const am = { goi: [], tai: [], tao: [], khongCo: [] };
+const giongMau = fs.readFileSync(path.join(__dirname, 'fixture-giong.mp3'));
+function amThanhApi(req, res, goc) {
+  const json = (o, st = 200) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/__am/ghi') return json(am);
+  if (u.pathname === '/__am/cau-hinh') { let b = ''; req.setEncoding('utf8'); req.on('data', (d) => { b += d; }); req.on('end', () => { try { Object.assign(am, JSON.parse(b)); } catch (_) {} json({ ok: true }); }); return; }
+  const prev = u.pathname.match(/^\/__am\/prev\/(\d+)-hq\.mp3$/);
+  if (prev) { am.tai.push(prev[1]); res.writeHead(200, { 'content-type': 'audio/mpeg' }); res.end(giongMau); return; }
+  if (u.pathname === '/freesound/apiv2/search/') {
+    const q = u.searchParams.get('query') || '';
+    am.goi.push({ q, filter: u.searchParams.get('filter'), auth: req.headers.authorization || '' });
+    if (req.headers.authorization !== 'Token FS-E2E-KHOA') return json({ detail: 'Invalid token.' }, 401);
+    if (am.khongCo.some((k) => q.includes(k))) return json({ count: 0, next: null, previous: null, results: [] });
+    let h = 0;
+    for (const c of q) h = (h * 31 + c.charCodeAt(0)) % 9000;
+    const dai = /wind|breeze|ambience/.test(q) ? 30 : 2;
+    const s = (i, lic) => ({ id: 1000 + h * 4 + i, name: `${q} ${i}`, duration: dai, license: lic, username: `nguoi${i}`, tags: q.split(' '),
+      url: `https://freesound.org/people/nguoi${i}/sounds/${1000 + h * 4 + i}/`, previews: { 'preview-hq-mp3': `${goc}/__am/prev/${1000 + h * 4 + i}-hq.mp3`, 'preview-lq-mp3': `${goc}/__am/prev/${1000 + h * 4 + i}-lq.mp3` } });
+    const ds = [s(0, 'http://creativecommons.org/licenses/by/4.0/'), s(1, 'http://creativecommons.org/publicdomain/zero/1.0/'), s(2, 'http://creativecommons.org/publicdomain/zero/1.0/'), s(3, 'Creative Commons 0')];
+    return json({ count: ds.length, next: null, previous: null, results: ds });
+  }
+  if (u.pathname === '/eleven/v1/sound-generation') {
+    let b = ''; req.setEncoding('utf8'); req.on('data', (d) => { b += d; });
+    req.on('end', () => {
+      let o = {}; try { o = JSON.parse(b); } catch (_) {}
+      am.tao.push({ ...o, khoa: req.headers['xi-api-key'] || '', fmt: u.searchParams.get('output_format') });
+      if (req.headers['xi-api-key'] !== 'EL-E2E-KHOA') return json({ detail: { status: 'invalid_api_key', message: 'Invalid API key' } }, 401);
+      res.writeHead(200, { 'content-type': 'audio/mpeg' }); res.end(giongMau);
+    });
+    return;
+  }
+  json({ loi: 'khong-co' }, 404);
+}
 const sv = http.createServer((req, res) => {
   if (/^\/(pexels|pixabay|__ft|__stock)\//.test(req.url)) { footageApi(req, res, `http://127.0.0.1:${sv.address().port}`); return; }
+  if (/^\/(freesound|eleven|__am)\//.test(req.url)) { amThanhApi(req, res, `http://127.0.0.1:${sv.address().port}`); return; }
   if (req.method === 'POST' && req.url === '/__flow-ghi') {
     let b = '';
     req.setEncoding('utf8');
@@ -305,7 +345,7 @@ const sv = http.createServer((req, res) => {
 
 sv.listen(0, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${sv.address().port}`;
-  const tam = fs.mkdtempSync(path.join(os.tmpdir(), FLOW ? 'flow-e2e-' : NHAC ? 'nhac-e2e-' : DRIVE ? 'drive-e2e-' : QUET ? 'quet-e2e-' : THEODOI ? 'theodoi-e2e-' : KIEMDO ? 'kiemdo-e2e-' : DONDEP ? 'dondep-e2e-' : FOOTAGE ? 'footage-e2e-' : MOTION ? 'motion-e2e-' : DASH ? 'dashboard-e2e-' : 'muse-e2e-'));
+  const tam = fs.mkdtempSync(path.join(os.tmpdir(), FLOW ? 'flow-e2e-' : NHAC ? 'nhac-e2e-' : DRIVE ? 'drive-e2e-' : QUET ? 'quet-e2e-' : THEODOI ? 'theodoi-e2e-' : KIEMDO ? 'kiemdo-e2e-' : DONDEP ? 'dondep-e2e-' : FOOTAGE ? 'footage-e2e-' : MOTION ? 'motion-e2e-' : DASH ? 'dashboard-e2e-' : AMTHANH ? 'amthanh-e2e-' : 'muse-e2e-'));
   const electron = require('electron');
   // 1.7.0: E2E_EXE=<app đã đóng gói> → chạy bản cài (app.asar) thay cho mã nguồn; MUSE_TEST vẫn lấy từ thư mục repo
   const exe = process.env.E2E_EXE ? path.resolve(__dirname, '..', process.env.E2E_EXE) : '';
@@ -313,10 +353,10 @@ sv.listen(0, '127.0.0.1', () => {
   if (process.platform === 'linux') args.push('--no-sandbox');
   const p = spawn(exe || electron, args, {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, MUSE_URL: url, MUSE_TEST: FLOW ? 'tests/flow-e2e-chay.js' : NHAC ? 'tests/nhac-e2e-chay.js' : DRIVE ? 'tests/drive-e2e-chay.js' : QUET ? 'tests/quet-e2e-chay.js' : THEODOI ? 'tests/theo-doi-e2e-chay.js' : KIEMDO ? 'tests/kiem-do-e2e-chay.js' : DONDEP ? 'tests/don-dep-e2e-chay.js' : FOOTAGE ? 'tests/footage-e2e-chay.js' : MOTION ? 'tests/motion-e2e-chay.js' : DASH ? 'tests/dashboard-e2e-chay.js' : 'tests/e2e-chay.js', DRIVE_URL: url, NHAC_URL: `${url}/fmusic/`, MUSE_DATA_DIR: path.join(tam, 'data'),
+    env: { ...process.env, MUSE_URL: url, MUSE_TEST: FLOW ? 'tests/flow-e2e-chay.js' : NHAC ? 'tests/nhac-e2e-chay.js' : DRIVE ? 'tests/drive-e2e-chay.js' : QUET ? 'tests/quet-e2e-chay.js' : THEODOI ? 'tests/theo-doi-e2e-chay.js' : KIEMDO ? 'tests/kiem-do-e2e-chay.js' : DONDEP ? 'tests/don-dep-e2e-chay.js' : FOOTAGE ? 'tests/footage-e2e-chay.js' : MOTION ? 'tests/motion-e2e-chay.js' : DASH ? 'tests/dashboard-e2e-chay.js' : AMTHANH ? 'tests/am-thanh-e2e-chay.js' : 'tests/e2e-chay.js', DRIVE_URL: url, NHAC_URL: `${url}/fmusic/`, MUSE_DATA_DIR: path.join(tam, 'data'),
       MUSE_E2E_TAM: tam, MUSE_NO_UPDATE_CHECK: '1', MUSE_CHO_KET_NOI_MS: '4000',
       ...(KIEMDO ? { MUSE_DANH_THUC_MS: '4000', MUSE_DANH_THUC_CACH_MS: '8000', MUSE_DANH_THUC_SAU_MS: '3000', MUSE_DANH_THUC_SAU_MO_MS: '2000' } : {}), FOOTAGE_PEXELS_URL: `${url}/pexels`, FOOTAGE_PIXABAY_URL: `${url}/pixabay`,
-      FOOTAGE_TAY_URL: `${url}/__stock/tim?q={q}&trang={trang}`,
+      FOOTAGE_TAY_URL: `${url}/__stock/tim?q={q}&trang={trang}`, AM_FREESOUND_URL: `${url}/freesound`, AM_ELEVEN_URL: `${url}/eleven`,
       ...(FLOW ? { FLOW_TEST_URL: `${url}/fx/vi/tools/flow`, FLOW_TEST_HOST: '^http://127\\.0\\.0\\.1:\\d+/fx/',
         FLOW_TEST_NGUON: 'tests/flow-gia/nguon.js', FLOW_CHO_SAN_SANG_MS: '30000', FLOW_CHO_TAI_MS: '45000' } : {}) },
     stdio: ['ignore', 'pipe', 'pipe']
@@ -336,7 +376,7 @@ sv.listen(0, '127.0.0.1', () => {
     console.log(code === 0 ? `E2E: PASS (${giay} s / hạn ${hanGiay} s)` : `E2E: FAIL (mã ${code}, ${giay} s / hạn ${hanGiay} s)`);
     if (code !== 0) {
       // Đỏ → chép nhật ký bài kiểm + nhật ký app vào shots/ (CI tải lên thành artifact anh-chup-*, kể cả khi đỏ) để truy.
-      const kieu = FLOW ? 'flow' : NHAC ? 'nhac' : DRIVE ? 'drive' : QUET ? 'quet' : THEODOI ? 'theodoi' : KIEMDO ? 'kiemdo' : DONDEP ? 'dondep' : FOOTAGE ? 'footage' : MOTION ? 'motion' : DASH ? 'dashboard' : 'muse';
+      const kieu = FLOW ? 'flow' : NHAC ? 'nhac' : DRIVE ? 'drive' : QUET ? 'quet' : THEODOI ? 'theodoi' : KIEMDO ? 'kiemdo' : DONDEP ? 'dondep' : FOOTAGE ? 'footage' : MOTION ? 'motion' : DASH ? 'dashboard' : AMTHANH ? 'amthanh' : 'muse';
       const dich = path.join(__dirname, '..', 'shots', `e2e-${kieu}-${process.platform}`);
       try {
         fs.mkdirSync(dich, { recursive: true });
@@ -352,7 +392,7 @@ sv.listen(0, '127.0.0.1', () => {
       // Log của job không tải được từ phiên Claude → đưa các dòng đáng chú ý lên thành annotation.
       const quanTrong = raChu.split('\n').filter((l) => /✘|⏱|ⓘ|kẹt|LỖI|KẾT QUẢ|^--/.test(l)).join('\n').slice(-5000);
       const esc = (x) => x.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-      console.log(`::error title=E2E ${FLOW ? 'Flow ' : NHAC ? 'Nhac ' : DRIVE ? 'Drive ' : QUET ? 'Quet ' : THEODOI ? 'TheoDoi ' : KIEMDO ? 'KiemDo ' : DONDEP ? 'DonDep ' : FOOTAGE ? 'Footage ' : MOTION ? 'Motion ' : DASH ? 'Dashboard ' : ''}${process.platform}::${esc(quanTrong || raChu.slice(-5000))}`);
+      console.log(`::error title=E2E ${FLOW ? 'Flow ' : NHAC ? 'Nhac ' : DRIVE ? 'Drive ' : QUET ? 'Quet ' : THEODOI ? 'TheoDoi ' : KIEMDO ? 'KiemDo ' : DONDEP ? 'DonDep ' : FOOTAGE ? 'Footage ' : MOTION ? 'Motion ' : DASH ? 'Dashboard ' : AMTHANH ? 'AmThanh ' : ''}${process.platform}::${esc(quanTrong || raChu.slice(-5000))}`);
     }
     process.exit(code === 0 ? 0 : 1);
   });
