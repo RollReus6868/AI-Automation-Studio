@@ -395,7 +395,7 @@
   }
 
   // ── Điều hướng ──────────────────────────────────────────────────────────
-  const TEN_TRANG = { dashboard: 'Dashboard', anh: 'Tạo ảnh', video: 'Tạo video', nhac: 'Tạo nhạc', footage: 'Footage', motion: 'Motion', hengio: 'Hẹn giờ', nhanvat: 'Nhân vật', thuvien: 'Thư viện', taikhoan: 'Tài khoản', huongdan: 'Hướng dẫn', caidat: 'Cài đặt' };
+  const TEN_TRANG = { dashboard: 'Dashboard', anh: 'Tạo ảnh', video: 'Tạo video', nhac: 'Tạo nhạc', footage: 'Footage', amthanh: 'Âm thanh', motion: 'Motion', hengio: 'Hẹn giờ', nhanvat: 'Nhân vật', thuvien: 'Thư viện', taikhoan: 'Tài khoản', huongdan: 'Hướng dẫn', caidat: 'Cài đặt' };
   function diToi(trang) {
     // 1.8.0: Hẹn giờ chuyển vào Dashboard — lối cũ (chip hẹn giờ, bài kiểm) vẫn tới đúng chỗ
     if (trang === 'hengio') { diToi('dashboard'); const k = $('#khuHenGio'); if (k && k.scrollIntoView) k.scrollIntoView(); return; }
@@ -408,7 +408,7 @@
     const tao = trang === 'anh' || trang === 'video' || trang === 'nhac';
     document.body.classList.toggle('trang-nhac', trang === 'nhac');
     $('#trang-tao').hidden = !tao;
-    for (const t of ['dashboard', 'footage', 'motion', 'nhanvat', 'thuvien', 'taikhoan', 'huongdan', 'caidat']) $(`#trang-${t}`).hidden = t !== trang;
+    for (const t of ['dashboard', 'footage', 'amthanh', 'motion', 'nhanvat', 'thuvien', 'taikhoan', 'huongdan', 'caidat']) $(`#trang-${t}`).hidden = t !== trang;
     $('#khuDuAn').style.visibility = tao ? 'visible' : 'hidden';
     if (tao) {
       if (cu !== trang) { U.chon.clear(); U.chiTiet = null; }
@@ -429,6 +429,7 @@
     if (trang === 'caidat') { veCaiDat(); if (cu !== 'caidat') doDuLieu(); }   // 1.4.12: đo dữ liệu app mỗi lần vào Cài đặt
     if (trang === 'dashboard') { napHenGio(); napDash(); }
     if (trang === 'footage') napFootage();
+    if (trang === 'amthanh') napAmThanh();
     if (trang === 'motion') napMotion();
     luuUi();
     ve();
@@ -446,6 +447,7 @@
     if (U.trang === 'taikhoan') veTaiKhoan();
     if (U.trang === 'dashboard') { veHenGio(); veDash(); }
     if (U.trang === 'footage') veFootage();
+    if (U.trang === 'amthanh') veAmThanh();
     if (U.trang === 'motion') veMotion();
   }
 
@@ -2359,6 +2361,109 @@
     return ra.join(', ');
   };
 
+  // ── Âm thanh (1.9.0): hiệu ứng âm thanh theo _am_thanh.xlsx qua Freesound (CC0) / ElevenLabs (src/main/am-thanh.js) ─────
+  const TT_AM = { cho: 'Chờ', tim: 'Đang tìm…', tai: 'Đang tải…', xong: 'Đã có', loi: 'Lỗi', bo: 'Đã bỏ' };
+  const TEN_LOAI_AM = { CHUYEN: 'Chuyển cảnh', NHAN: 'Nhấn', DAN: 'Dẫn', SFX: 'Tiếng vật', NEN: 'Tiếng nền' };
+  const TEN_NGUON_AM = { freesound: 'Freesound', elevenlabs: 'ElevenLabs', 'co-san': 'Có sẵn' };
+  function napAmThanh() {
+    const a = S && S.amThanh;
+    if (!a) return;
+    const c = a.caiDat;
+    $('#amFreesound').value = ''; $('#amEleven').value = '';
+    $('#amFreesound').placeholder = c.coFreesound ? `Đã có khoá …${c.freesoundDuoi} — dán khoá mới để đổi` : 'Dán khoá API Freesound';
+    $('#amEleven').placeholder = c.coEleven ? `Đã có khoá …${c.elevenDuoi} — dán khoá mới để đổi` : 'Dán khoá API ElevenLabs (tuỳ chọn)';
+    $('#amNguon').value = c.nguon || 'auto';
+    $('#amSoBan').value = String(c.soBan || 2);
+    $('#amBoQua').checked = c.boQuaDaCo !== false;
+    if (document.activeElement !== $('#amCachDuAn')) $('#amCachDuAn').value = String(c.cachDuAn != null ? c.cachDuAn : 7);
+    veAmThanh();
+  }
+  function veAmThanh() {
+    const a = S && S.amThanh;
+    if (!a) return;
+    const c = a.caiDat, d = a.ds;
+    $('#amFreesoundGhi').textContent = c.coFreesound ? `✓ Đã lưu khoá (…${c.freesoundDuoi}).` : 'Chưa có khoá.';
+    $('#amElevenGhi').textContent = c.coEleven ? `✓ Đã lưu khoá (…${c.elevenDuoi}).` : 'Chưa có khoá.';
+    const ls = a.lichSu || {};
+    $('#amLichSuGhi').textContent = !ls.cachDuAn ? 'Đang tắt.' : ls.soTieng ? `Đang tránh ${ls.soTieng} tiếng của các dự án gần nhất.` : 'Chưa có tiếng nào của dự án khác.';
+    $('#amTenDs').textContent = d ? ` — ${d.ten} (${d.muc.length} tiếng)` : '';
+    if (document.activeElement !== $('#amThuMuc')) $('#amThuMuc').value = d ? d.thuMuc : '';
+    for (const id of ['#amChonThuMuc', '#amMoThuMuc']) $(id).disabled = !d;
+    $('#amXoaDs').disabled = !d || !!a.dangChay;
+    $('#amMoFile').disabled = !!a.dangChay;
+    const nut = $('#amChay');
+    nut.disabled = !d;
+    nut.classList.toggle('dung', !!a.dangChay);
+    datHtml(nut, a.dangChay ? `${ic('pause')}<span>Dừng</span>` : `${ic('download')}<span>Tải âm thanh</span>`);
+    if (!d) {
+      datHtml($('#amTomTat'), '');
+      datHtml($('#amBang'), `<div class="ft-trong">Chưa mở danh sách. Bấm <b>Mở file âm thanh…</b> và chọn file <code>&lt;tên&gt;_am_thanh.xlsx</code> (sheet <code>AM THANH</code>: cột <code>scene</code>, <code>loai</code>, <code>am_thanh</code>, <code>tu_khoa</code>…).</div>`);
+      return;
+    }
+    const dem = (t) => d.muc.filter((x) => x.trangThai === t).length;
+    const soFile = d.muc.reduce((s2, m) => s2 + (m.trangThai === 'xong' ? (m.ban || []).length : 0), 0);
+    datHtml($('#amTomTat'),
+      `<span>Đã có <b>${dem('xong')}</b>/${d.muc.length} tiếng${soFile ? ` · ${soFile} file` : ''}</span>` +
+      (dem('loi') ? `<span class="do">Lỗi ${dem('loi')}</span>` : '') + (dem('bo') ? `<span>Đã bỏ ${dem('bo')}</span>` : '') +
+      (d.boQuaDong ? `<span class="mo">${d.boQuaDong} dòng nối / ngắt nhạc (CapCut Draft Studio tự làm)</span>` : '') +
+      ((d.loiDoc || []).length ? `<span class="do" title="${esc(d.loiDoc.join('\n'))}">${d.loiDoc.length} dòng trong file bị bỏ qua (rê chuột để xem)</span>` : ''));
+    datHtml($('#amBang'), d.muc.map((m) => {
+      const ban = (m.ban || []).map((b) => `<div class="am-ban"><b>${esc(TEN_NGUON_AM[b.nguon] || b.nguon)}</b>${b.tacGia && b.nguon === 'freesound' ? ` · ${esc(b.tacGia)}` : ''}${b.giay ? ` · ${b.giay}s` : ''}<br><small title="${esc(b.ten || '')}">${esc(String(b.tep || '').split(/[\\/]/).pop())}${b.nguon === 'freesound' ? ' · CC0' : ''}</small></div>`).join('');
+      const nutAm = [
+        m.trangThai !== 'bo' ? `<button class="nut-vien nho" data-am="doi" data-khoa="${esc(m.khoa)}" title="File cũ vào _bo, lấy tiếng khác"${a.dangChay ? ' disabled' : ''}>${ic('refresh-cw')}${m.trangThai === 'loi' ? 'Thử lại' : 'Đổi tiếng'}</button>` : '',
+        (m.ban || []).some((b) => b.trang) ? `<button class="nut-vien nho" data-am="xem" data-url="${esc(m.ban.find((b) => b.trang).trang)}" title="Mở trang gốc của tiếng">${ic('external-link')}</button>` : '',
+        m.trangThai === 'xong' ? `<button class="nut-vien nho" data-am="bo" data-khoa="${esc(m.khoa)}" title="Không dùng tiếng này (file vào _bo)"${a.dangChay ? ' disabled' : ''}>${ic('x')}Bỏ</button>` : '',
+        m.trangThai === 'bo' ? `<button class="nut-vien nho" data-am="layLai" data-khoa="${esc(m.khoa)}">${ic('rotate-ccw')}Lấy lại</button>` : ''
+      ].join('');
+      const so = window.HD_CHUOI_SO ? window.HD_CHUOI_SO(m.canh) : m.canh.join(', ');
+      return `<div class="am-dong tt-${m.trangThai}"><div class="am-canh" title="Cảnh dùng tiếng này">${esc(so)}</div>` +
+        `<div class="am-loai"><span class="am-the am-${esc(m.loai)}">${esc(TEN_LOAI_AM[m.loai] || m.loai)}</span></div>` +
+        `<div class="ft-tu"><span><b>${esc(m.ten)}</b>${m.tuKhoa.length > 1 ? ` · ${esc(m.tuKhoa.slice(1).join(' · '))}` : ''}</span>${m.moTa ? `<small>${esc(m.moTa)}</small>` : ''}</div>` +
+        `<div class="ft-tt"><span class="the-tt">${TT_AM[m.trangThai] || m.trangThai}</span>${m.loi ? `<small class="do">${esc(m.loi)}</small>` : ''}</div>` +
+        `<div class="am-k">${ban}</div><div class="ft-nut">${nutAm}</div></div>`;
+    }).join(''));
+  }
+  function ganAmThanh() {
+    $('#amLuuKhoa').onclick = async () => {
+      const m = { nguon: $('#amNguon').value, soBan: +$('#amSoBan').value, boQuaDaCo: $('#amBoQua').checked, cachDuAn: +$('#amCachDuAn').value };
+      if ($('#amFreesound').value.trim()) m.freesoundKey = $('#amFreesound').value.trim();
+      if ($('#amEleven').value.trim()) m.elevenKey = $('#amEleven').value.trim();
+      const r = await api.call('amDatCaiDat', m);
+      if (r && r.ok) { S.amThanh.caiDat = r.caiDat; napAmThanh(); toast('Đã lưu khoá và cài đặt âm thanh'); } else toast(`Lưu lỗi: ${(r && r.loi) || '?'}`, true);
+    };
+    $('#amMoFile').onclick = async () => {
+      const r = await api.call('amMoFile');
+      if (!r) return;
+      if (!r.ok) { toast(`Không mở được: ${r.loi}`, true); return; }
+      toast(`Đã mở ${r.so} tiếng${r.loi && r.loi.length ? ` · ${r.loi.length} dòng lỗi` : ''}`);
+    };
+    $('#amChay').onclick = async () => {
+      const a = S && S.amThanh;
+      if (!a || !a.ds) return;
+      const r = await api.call(a.dangChay ? 'amDung' : 'amChay');
+      if (r && r.ok === false) toast(r.loi || 'Không chạy được', true);
+    };
+    $('#amXoaDs').onclick = async () => {
+      if (!await xacNhan('Đóng danh sách âm thanh?', 'File đã tải trong thư mục SFX vẫn giữ nguyên.', 'Đóng')) return;
+      const r = await api.call('amXoaDs');
+      if (r && r.ok === false) toast(r.loi, true);
+    };
+    $('#amChonThuMuc').onclick = () => api.call('amChonThuMuc');
+    $('#amMoThuMuc').onclick = () => { const d = S.amThanh && S.amThanh.ds; if (d) api.call('moThuMuc', { dir: d.thuMuc }); };
+    for (const el of $$('#trang-amthanh a[data-link]')) el.onclick = (e) => { e.preventDefault(); api.call('moLink', { url: el.dataset.link }); };
+    $('#trang-amthanh').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-am]');
+      if (!b || b.disabled) return;
+      if (b.dataset.am === 'xem') { api.call('moLink', { url: b.dataset.url }); return; }
+      const lenh = { doi: 'amDoi', bo: 'amBo', layLai: 'amLayLai' }[b.dataset.am];
+      if (!lenh) return;
+      b.disabled = true;
+      const r = await api.call(lenh, { khoa: b.dataset.khoa });
+      if (r && r.ok === false) toast(r.loi || 'Lỗi', true);
+      else if (lenh === 'amDoi') toast(`Đã đổi tiếng "${b.dataset.khoa}"`);
+    });
+  }
+
   // ── Motion (1.7.0): video motion graphic theo cảnh bằng Remotion (src/main/motion.js) ─────────────
   const TT_MOTION = { cho: 'Chờ', dang: 'Đang vẽ…', xong: 'Đã có', loi: 'Lỗi', bo: 'Đã bỏ' };
   /** Tóm tắt nội dung của một cảnh theo mẫu (để nhận ra cảnh trong danh sách). */
@@ -2491,10 +2596,10 @@
   }
 
   // ── Dashboard (1.8.0): dự án tổng, bật / tắt từng mục, Chạy tất cả, báo cáo, hẹn giờ (src/main/dashboard.js) ──────
-  const DB_ICON = { anh: 'image', video: 'video', nhac: 'music', motion: 'wand-sparkles', footage: 'film', thumbnail: 'image-plus' };
-  const DB_TRANG = { anh: 'anh', video: 'video', nhac: 'nhac', motion: 'motion', footage: 'footage', thumbnail: 'anh' };
-  const DB_FILE = { anh: '" - prompt anh.txt"', video: '" - prompt animation.txt"', nhac: '" - nhac flowmusic.txt"', motion: '"_motion.xlsx"', footage: '"_footage.xlsx"', thumbnail: '" - thumbnail.txt"' };
-  const DB_NGAN = { anh: 'Ảnh', video: 'Video', nhac: 'Nhạc', motion: 'Motion', footage: 'Footage', thumbnail: 'Thumbnail' };
+  const DB_ICON = { anh: 'image', video: 'video', nhac: 'music', motion: 'wand-sparkles', footage: 'film', amthanh: 'volume-2', thumbnail: 'image-plus' };
+  const DB_TRANG = { anh: 'anh', video: 'video', nhac: 'nhac', motion: 'motion', footage: 'footage', amthanh: 'amthanh', thumbnail: 'anh' };
+  const DB_FILE = { anh: '" - prompt anh.txt"', video: '" - prompt animation.txt"', nhac: '" - nhac flowmusic.txt"', motion: '"_motion.xlsx"', footage: '"_footage.xlsx"', amthanh: '"_am_thanh.xlsx"', thumbnail: '" - thumbnail.txt"' };
+  const DB_NGAN = { anh: 'Ảnh', video: 'Video', nhac: 'Nhạc', motion: 'Motion', footage: 'Footage', amthanh: 'Âm thanh', thumbnail: 'Thumbnail' };
   /** 3725 → "1 giờ 2 phút"; 75 → "1 phút 15 giây". */
   function thoiGianDep(s) {
     s = Math.max(0, Math.round(+s || 0));
@@ -2618,7 +2723,7 @@
     const tep = d.tep || {};
     datHtml($('#dbGocGhi'), !d.goc ? '' :
       `<span>Dự án của app: <b>${esc(d.tenDuAn || '—')}</b>${d.duAnThumb ? ' (+ dự án phụ cho thumbnail)' : ''}</span>` +
-      (d.thuMuc ? `<span class="mo">ảnh → ${esc(d.thuMuc.anh.split(/[\\/]/).pop())} · video → ${esc(d.thuMuc.video.split(/[\\/]/).pop())} · nhạc → ${esc(d.thuMuc.nhac.split(/[\\/]/).pop())} · thumbnail → ${esc(d.thuMuc.thumbnail.split(/[\\/]/).pop())}</span>` : '') +
+      (d.thuMuc ? `<span class="mo">ảnh → ${esc(d.thuMuc.anh.split(/[\\/]/).pop())} · video → ${esc(d.thuMuc.video.split(/[\\/]/).pop())} · nhạc → ${esc(d.thuMuc.nhac.split(/[\\/]/).pop())} · thumbnail → ${esc(d.thuMuc.thumbnail.split(/[\\/]/).pop())}${d.thuMuc.amthanh ? ` · âm thanh → ${esc(d.thuMuc.amthanh.split(/[\\/]/).pop())}` : ''}</span>` : '') +
       `<span class="mo">Giọng đọc (Audio): ${phu.amThanh || 0} file · TTS: ${tep.tts && tep.tts.chon ? 'có file _tts.xlsx' : 'không có'} · Overlay CapCut: ${tep.overlay && tep.overlay.chon ? 'có file _overlay.xlsx' : 'không có'}</span>` +
       (d.loiQuet ? `<span class="do">${esc(d.loiQuet)}</span>` : ''));
     const thuTu = d.thuTu || Object.keys(d.muc || {});
@@ -2723,6 +2828,7 @@
   veIcon(document);
   ganSuKien();
   ganFootage();
+  ganAmThanh();
   ganMotion();
   ganDash();
   // 1.4.14: hàng đợi tới theo phần đổi (s.goiViec) — ghép vào bản đang có; gói lệch bản thì xin lại bản đủ.

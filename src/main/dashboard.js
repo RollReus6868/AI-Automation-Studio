@@ -9,10 +9,11 @@
 //    <tên> - thumbnail.txt         prompt thumbnail (dòng trống)            → thumbnail/001.png
 //    <tên>_motion.xlsx             video motion graphic                     → Videos/0012.mp4
 //    <tên>_footage.xlsx            footage stock (Pexels / Pixabay)         → Videos/0014.mp4
+//    <tên>_am_thanh.xlsx           hiệu ứng âm thanh (Freesound / ElevenLabs) → SFX/<cụm từ khoá>.mp3 (1.9.0)
 //    <tên>_tts.xlsx, _overlay.xlsx, Audio/   — của TTS Clone Studio / CapCut Draft Studio (chỉ hiện trạng thái)
 //
 //  Ảnh / video / nhạc / thumbnail chạy qua hàng đợi của app (DieuPhoi) trên một dự án của app gắn với thư mục này
-//  (thumbnail một dự án phụ, để số 001… không lẫn với ảnh cảnh); motion, footage qua QuanLyMotion / QuanLyFootage.
+//  (thumbnail một dự án phụ, để số 001… không lẫn với ảnh cảnh); motion, footage, âm thanh qua QuanLyMotion / QuanLyFootage / QuanLyAmThanh.
 //  Mỗi mục có công tắc riêng, một công tắc Chạy tất cả, báo cáo tiến độ / thời gian / lỗi từng mục và từng lượt chạy,
 //  hẹn giờ "Chạy tất cả" (giờ bắt đầu / dừng, mỗi ngày hoặc một lần). Nhớ nhiều dự án tổng (chọn thư mục cha chứa nhiều
 //  thư mục video → thêm cả). Phần này thuần (không Electron): mọi thứ bên ngoài truyền vào qua `o` để kiểm bằng node.
@@ -23,6 +24,7 @@ const path = require('path');
 const hd = require('./hang-doi');
 const { timThuMucCon, fileTheoSo, docFileMotion } = require('./motion');
 const { docFileFootage } = require('./footage');
+const { docFileAmThanh, demTheoThuMuc } = require('./am-thanh');
 const HG = require('./hen-gio');
 
 const MUC = {
@@ -31,9 +33,10 @@ const MUC = {
   nhac: { ten: 'Tạo nhạc nền', loai: 'nhac', hang: true, thuMuc: ['bgm', 'nhac', 'nhạc', 'music'], taoThuMuc: 'BGM' },
   motion: { ten: 'Motion graphic', thuMuc: ['videos', 'video'], taoThuMuc: 'Videos' },
   footage: { ten: 'Footage stock', thuMuc: ['videos', 'video'], taoThuMuc: 'Videos' },
+  amthanh: { ten: 'Âm thanh (SFX)', thuMuc: ['sfx'], taoThuMuc: 'SFX' },
   thumbnail: { ten: 'Thumbnail', loai: 'anh', hang: true, phu: true, thuMuc: ['thumbnail', 'thumbnails'], taoThuMuc: 'thumbnail' }
 };
-const THU_TU = ['anh', 'video', 'nhac', 'motion', 'footage', 'thumbnail'];
+const THU_TU = ['anh', 'video', 'nhac', 'motion', 'footage', 'amthanh', 'thumbnail'];
 /** Nhận diện file đầu vào theo tên (không phân biệt hoa thường). Thứ tự quan trọng: file đã nhận ở mục trước không xét lại. */
 const KHOP = [
   ['video', /prompt[\s_-]*(animation|anim|video)\b.*\.(txt|md)$/i],
@@ -42,6 +45,7 @@ const KHOP = [
   ['nhac', /(nhac|nhạc|music|flowmusic|bgm)\b.*\.(txt|md)$/i],
   ['motion', /[\s_-]motion\.(xlsx|csv)$/i],
   ['footage', /[\s_-]footage\.(xlsx|csv)$/i],
+  ['amthanh', /[\s_-](am|âm)[\s_-]?thanh\.(xlsx|csv)$/i],   // 1.9.0
   ['tts', /[\s_-]tts\.(xlsx|csv)$/i],
   ['overlay', /[\s_-]?overlay\.(xlsx|csv|tsv)$/i]
 ];
@@ -53,6 +57,7 @@ const DASH_MAC_DINH = {
     nhac: { bat: true },
     motion: { bat: true },
     footage: { bat: true },
+    amthanh: { bat: true },
     thumbnail: { bat: true, nen: 'muse', tyLe: '16:9' }
   },
   dsGoc: [],     // dự án tổng đã mở [{ goc, luc }] (mới nhất trước)
@@ -106,7 +111,7 @@ const gopSo = (ds) => hd.gonSo([...new Set(ds)].sort((a, b) => a - b));
 
 class QuanLyDashboard {
   /**
-   * o: { store, dieuPhoi, motion, footage, log(muc, chu), bao(), duAnMacDinh() → id dự án đang mở (chép tài khoản / cài đặt), bayGio() }
+   * o: { store, dieuPhoi, motion, footage, amThanh, log(muc, chu), bao(), duAnMacDinh() → id dự án đang mở (chép tài khoản / cài đặt), bayGio() }
    */
   constructor(o) {
     this.o = o;
@@ -145,7 +150,7 @@ class QuanLyDashboard {
       let con = [];
       try { con = fs.readdirSync(g, { withFileTypes: true }).filter((x) => x.isDirectory() && !x.name.startsWith('_') && !x.name.startsWith('.')).map((x) => path.join(g, x.name)); } catch (_) {}
       con = con.filter(coDauVao).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
-      if (!con.length) return { ok: false, loi: 'Thư mục này (và các thư mục con) không có file đầu vào nào (" - prompt anh.txt", " - prompt animation.txt", " - nhac flowmusic.txt", "_motion.xlsx", "_footage.xlsx", " - thumbnail.txt")' };
+      if (!con.length) return { ok: false, loi: 'Thư mục này (và các thư mục con) không có file đầu vào nào (" - prompt anh.txt", " - prompt animation.txt", " - nhac flowmusic.txt", "_motion.xlsx", "_footage.xlsx", "_am_thanh.xlsx", " - thumbnail.txt")' };
       ds = con;
     }
     const d = this.duLieu;
@@ -331,6 +336,16 @@ class QuanLyDashboard {
     kq.muc.footage = { ...(kq.muc.footage || {}), tong: soFootage.length,
       xong: coFootage ? f.ds.canh.filter((x) => x.trangThai === 'xong').length : soFootage.filter((s) => videoCo.has(s)).length,
       loi: coFootage ? f.ds.canh.filter((x) => x.trangThai === 'loi').length : 0, dangChay: !!(f && f.dangChay) };
+    // 1.9.0 âm thanh: số tiếng (cụm từ khoá đầu) trong file, đã có = có file SFX/<cụm>.mp3
+    const a = this.o.amThanh;
+    if (tepCua('amthanh')) {
+      try {
+        const am = docFileAmThanh(tepCua('amthanh').tep).muc;
+        const coAm = a && a.ds && a.ds.tep === tepCua('amthanh').tep;
+        kq.muc.amthanh = { tong: am.length, xong: coAm ? a.ds.muc.filter((x) => x.trangThai === 'xong').length : demTheoThuMuc(am, this.thuMuc('amthanh', goc)),
+          loi: coAm ? a.ds.muc.filter((x) => x.trangThai === 'loi').length : 0, dangChay: !!(a && a.dangChay) };
+      } catch (e) { loiDoc('amthanh', e); }
+    } else kq.muc.amthanh = { tong: 0, xong: 0, loi: 0, dangChay: !!(a && a.dangChay) };
     kq.phu = { amThanh: amCo.size, soMotion, soFootage };
     this.nho = { luc: n, goc, kq };
     return kq;
@@ -443,6 +458,20 @@ class QuanLyDashboard {
         const loi = f.loiTruocChay();
         if (loi) return coi(loi);
         if (!f.dangChay) f.chay().catch((e) => this.log('error', `🧭 Footage: ${e.message}`));
+      } else if (k === 'amthanh') {
+        const a = this.o.amThanh;
+        if (!a) return coi('bản app này chưa có trang Âm thanh');
+        if (!t) return coi('không thấy file "_am_thanh.xlsx"');
+        const dich = this.thuMuc('amthanh', goc);
+        if (!a.ds || a.ds.tep !== t) {
+          if (a.dangChay) return coi('trang Âm thanh đang tải danh sách khác — bấm Dừng ở đó rồi bật lại');
+          const r = a.napTep(t, dich);
+          if (!r.ok) return coi(r.loi);
+        }
+        if (path.resolve(a.ds.thuMuc || '') !== path.resolve(dich)) a.datThuMuc(dich);
+        const loi = a.loiTruocChay();
+        if (loi) return coi(loi);
+        if (!a.dangChay) a.chay().catch((e) => this.log('error', `🧭 Âm thanh: ${e.message}`));
       } else if (k === 'motion') {
         const m = this.o.motion;
         if (!t) return coi('không thấy file "_motion.xlsx"');
@@ -475,6 +504,7 @@ class QuanLyDashboard {
       if (k === 'video') { const lk = this.duLieu.lienKet[this.duLieu.goc] || {}; if (lk.duAn) this.dp.ganChuoiVideo(lk.duAn, null); }
     } else if (k === 'motion' && this.o.motion.dangChay) this.o.motion.dungLai();
     else if (k === 'footage' && this.o.footage.dangChay) this.o.footage.dungLai();
+    else if (k === 'amthanh' && this.o.amThanh && this.o.amThanh.dangChay) this.o.amThanh.dungLai();
     if (tay) { this._ghiMuc(k, { ketThuc: this.bayGio() }); this.log('info', `🧭 Tắt mục ${MUC[k].ten}`); }
   }
 
@@ -485,6 +515,7 @@ class QuanLyDashboard {
     for (const id of [lk.duAn, lk.duAnThumb]) if (id && this.dp.duAnChay.has(id)) this.dp.dungDuAn(id);
     if (this.o.motion.dangChay) this.o.motion.dungLai();
     if (this.o.footage.dangChay) this.o.footage.dungLai();
+    if (this.o.amThanh && this.o.amThanh.dangChay) this.o.amThanh.dungLai();
     this._ketLuot('dung');
     return { ok: true };
   }
@@ -566,6 +597,7 @@ class QuanLyDashboard {
     if (MUC[k].hang) return (v || this._viecMuc(k)).some((j) => TRONG.has(j.trangThai));
     if (k === 'motion') return !!this.o.motion.dangChay || this._motionCanVe().length > 0;
     if (k === 'footage') return !!this.o.footage.dangChay;
+    if (k === 'amthanh') return !!(this.o.amThanh && this.o.amThanh.dangChay);
     return false;
   }
 
@@ -595,7 +627,7 @@ class QuanLyDashboard {
     let conChay = false;
     for (const k of THU_TU) {
       if (!d.muc[k].bat) continue;
-      const mm = d.dang.muc[k];
+      const mm = d.dang.muc[k] || {};
       const dang = this._dangChayMuc(k);
       if (dang) conChay = true;
       if (dang && mm.ketThuc) this._ghiMuc(k, { ketThuc: 0 });
@@ -613,7 +645,7 @@ class QuanLyDashboard {
     try { kq = d.goc ? this.quet(0) : null; } catch (_) {}
     const muc = {};
     for (const k of THU_TU) {
-      const mm = d.dang.muc[k];
+      const mm = d.dang.muc[k] || {};   // lượt dở từ bản cũ chưa có mục này (vd âm thanh 1.9.0)
       if (!d.muc[k].bat && !mm.batDau) continue;
       const s = (kq && kq.muc[k]) || {};
       const loi = MUC[k].hang ? this._viecMuc(k).filter((j) => j.trangThai === 'loi' && (j.xongLuc || j.batDauLuc || 0) >= d.dang.batDau).length : (s.loi || 0);
@@ -654,7 +686,7 @@ class QuanLyDashboard {
     }
     const hen = d.hen.map((h) => ({ ...h, ten: path.basename(h.goc), lanToi: HG.lanChayToi(h, n), dang: !!(d.henDang && d.henDang.id === h.id) }));
     return { goc: d.goc, dsGoc: d.dsGoc.map((x) => ({ goc: x.goc, ten: path.basename(x.goc), con: fs.existsSync(x.goc) })), hen, henDang: d.henDang,
-      thuMuc: d.goc ? { anh: this.thuMuc('anh'), video: this.thuMuc('video'), nhac: this.thuMuc('nhac'), thumbnail: this.thuMuc('thumbnail') } : null,
+      thuMuc: d.goc ? { anh: this.thuMuc('anh'), video: this.thuMuc('video'), nhac: this.thuMuc('nhac'), thumbnail: this.thuMuc('thumbnail'), amthanh: this.thuMuc('amthanh') } : null,
       duAn: lk.duAn || '', tenDuAn: lk.duAn ? this._tenDuAn(lk.duAn) : '', duAnThumb: lk.duAnThumb || '',
       tep: kq && kq.tep, phu: kq && kq.phu, muc, dang: d.dang && { batDau: d.dang.batDau, nguon: d.dang.nguon || 'tay', giay: Math.round((n - d.dang.batDau) / 1000) },
       luot: d.luot.slice(0, 10), thuTu: THU_TU, loiQuet: kq && kq.loi };

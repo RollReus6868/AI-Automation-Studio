@@ -79,6 +79,10 @@ jobs:
       - name: Kiem thu dau-cuoi (footage Pexels / Pixabay gia)
         timeout-minutes: 10
         run: node tests/e2e.js footage
+      # 1.9.0: am thanh theo _am_thanh.xlsx qua API Freesound / ElevenLabs gia (tai SFX, doi tieng, bo, Dashboard chay muc am thanh)
+      - name: Kiem thu dau-cuoi (am thanh Freesound / ElevenLabs gia)
+        timeout-minutes: 10
+        run: node tests/e2e.js amthanh
       # 1.7.0: video motion graphic theo canh - Remotion THAT o tien trinh con (tai Chrome Headless Shell, khong duoc thi Chrome may)
       - name: Kiem thu dau-cuoi (motion graphic, Remotion that)
         timeout-minutes: 15

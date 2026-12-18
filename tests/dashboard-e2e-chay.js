@@ -60,10 +60,10 @@ module.exports = function e2eDashboard({ win, app, LENH, dieuPhoi, dashboard, fo
       const id = dashboard.trangThai().duAn;
       const da = LENH.trangThai().duAn.find((d) => d.id === id);
       kiem(da && da.ten === 'TBN_E2E' && path.resolve(dieuPhoi.cd(id).thuMucAnh) === path.resolve(goc, 'images'), 'dự án của app "TBN_E2E", ảnh lưu vào images của dự án tổng');
-      await cho(() => js("document.querySelectorAll('#dbMuc .db-muc').length === 6"), 5000, '6 thẻ mục');
+      await cho(() => js("document.querySelectorAll('#dbMuc .db-muc').length === 7"), 5000, '7 thẻ mục (1.9.0: thêm Âm thanh)');
       const the = await js("[...document.querySelectorAll('#dbMuc .db-muc')].map((x) => x.dataset.k + ':' + x.querySelector('.db-so').textContent.trim()).join(' | ')");
       ghi(`   ${the}`);
-      kiem(/anh:1\/3/.test(the) && /video:0\/1/.test(the) && /nhac:0\/1/.test(the) && /motion:0\/1/.test(the) && /footage:0\/1/.test(the) && /thumbnail:0\/1/.test(the),
+      kiem(/anh:1\/3/.test(the) && /video:0\/1/.test(the) && /nhac:0\/1/.test(the) && /motion:0\/1/.test(the) && /footage:0\/1/.test(the) && /amthanh:0\/0/.test(the) && /thumbnail:0\/1/.test(the),
         'thẻ mục: ảnh 1/3, video 0/1 (bỏ cảnh motion 3 + footage 1), nhạc, motion, footage, thumbnail');
 
       ghi('-- 2. Tắt mục Nhạc bằng công tắc của thẻ, gạt Chạy tất cả');

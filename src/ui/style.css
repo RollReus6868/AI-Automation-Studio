@@ -666,6 +666,28 @@ label > .ap { margin-left: 6px; }
   .ft-can { display: none; }
   .ft-nut { grid-column: 2 / -1; justify-content: flex-start; }
 }
+/* 1.9.0: trang Âm thanh — bảng tiếng (cảnh, loại, từ khoá, trạng thái, file, nút) */
+.am-bang { display: flex; flex-direction: column; gap: 6px; }
+.am-dong { display: grid; grid-template-columns: 92px 104px minmax(0, 1.6fr) 120px minmax(0, 1.2fr) 216px; gap: 10px; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--vien); border-radius: 12px; background: rgba(255, 255, 255, .02); min-height: 54px; }
+.am-canh { font-weight: 800; font-variant-numeric: tabular-nums; font-size: 12.5px; overflow-wrap: anywhere; }
+.am-the { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: rgba(255, 255, 255, .07); color: var(--chu-phu); white-space: nowrap; }
+.am-the.am-NEN { background: var(--xanh-nen); color: var(--xanh); }
+.am-the.am-NHAN, .am-the.am-DAN { background: var(--tim-nen); color: var(--tim); }
+.am-k { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.am-ban { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.am-ban small { color: var(--chu-phu); }
+.am-dong.tt-xong .the-tt { background: var(--xanh-nen); color: var(--xanh); }
+.am-dong.tt-loi .the-tt { background: var(--do-nen); color: var(--do); }
+.am-dong.tt-tim .the-tt, .am-dong.tt-tai .the-tt { background: var(--tim-nen); color: var(--tim); }
+.am-dong.tt-bo { opacity: .6; }
+.am-dong .ft-nut .nut-vien.nho { padding: 5px 9px; }
+.am-luu-y { display: block; margin-top: 8px; }
+@media (max-width: 1280px) {
+  .am-dong { grid-template-columns: 84px 96px minmax(0, 1fr) 110px; }
+  .am-k { grid-column: 3 / 5; }
+  .am-dong .ft-nut { grid-column: 2 / -1; justify-content: flex-start; }
+}
 /* 1.6.0: thanh trái thêm mục Footage — cửa sổ thấp thì thu nhỏ khoảng đệm cho đủ chỗ, vẫn không đủ thì cuộn. */
 .rail { overflow-y: auto; scrollbar-width: none; }
 @media (max-height: 800px) {

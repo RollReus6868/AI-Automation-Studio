@@ -1,4 +1,14 @@
-# AI Automation Studio 1.8.7
+# AI Automation Studio 1.9.0
+
+- **Mới: trang Âm thanh — app tự tìm và tải hiệu ứng âm thanh theo file `<tên>_am_thanh.xlsx`, bạn không phải tự đi tìm nữa.** Mỗi dòng tiếng chuyển cảnh, tiếng nhấn, tiếng dẫn, tiếng vật, tiếng nền (cột `loai` CHUYEN / NHAN / DAN / SFX / NEN) được tìm theo cột `tu_khoa` trên **Freesound** (chỉ lấy tiếng giấy phép **CC0**, đúng độ dài từng loại: chuyển cảnh ngắn, tiếng nền dài), rồi lưu vào thư mục `SFX` cạnh file. Tên file chính là cụm từ khoá đầu (vd `soft whoosh transition.mp3`), nên **CapCut Draft Studio 0.10.0** bật *Nhạc và hiệu ứng theo file âm thanh* là tự đặt đúng cảnh.
+- Freesound không có tiếng hợp thì app nhờ **ElevenLabs** tạo tiếng từ từ khoá (nếu bạn dán khoá ElevenLabs; tính credit gói của bạn). Ở ô *Nguồn dùng* chọn được: tự động (Freesound trước), chỉ Freesound, hoặc chỉ ElevenLabs.
+- Tiếng dùng ở nhiều cảnh (vd whoosh chuyển cảnh) tải **2 bản khác nhau** (`… 2.mp3`) để video không lặp y một tiếng. Tiếng đã dùng ở **7 dự án gần nhất** không bị lấy lại. Tiếng không hợp: **Đổi tiếng** (file cũ vào `_bo`) hoặc **Bỏ**. File `nguon-am-thanh.txt` ghi nguồn, tác giả, giấy phép từng file.
+- **Dashboard có thêm mục Âm thanh (SFX):** để file `…_am_thanh.xlsx` trong thư mục dự án tổng, gạt **Chạy tất cả** là âm thanh tải cùng lúc với ảnh, video, nhạc, motion, footage. Nhạc nền đã có sẵn: mục Tạo nhạc lưu `BGM\001.mp3…`, CapCut Draft Studio 0.10.0 tự lấy thư mục `BGM` này.
+- **Cách bắt đầu:** lấy khoá API miễn phí ở freesound.org/apiv2/apply (đăng nhập → tạo API credentials → cột *Client secret/Api key*) → mục **Âm thanh** → dán khoá → **Lưu** → **Mở file âm thanh…** → **Tải âm thanh**. Hoặc dùng Dashboard như trên.
+- **Lưu ý:** tiếng CC0 dùng tự do, nhưng điều khoản API của Freesound ghi việc dùng API cho mục đích thương mại phải thoả thuận với Freesound (UPF). Kênh có kiếm tiền nên gửi thư hỏi họ, hoặc chọn *Chỉ ElevenLabs*.
+- Mọi thứ khác giữ nguyên như 1.8.7.
+
+## Bản 1.8.7
 
 - **Sửa: Flow Music tạo xong bài mà app chờ rất lâu mới tải (có bài chờ tới hết 10 phút rồi báo "Quá 600 giây").** Mình đã soi trực tiếp cửa sổ Flow Music đang chạy trên máy bạn. Ở giao diện mới, bài vừa tạo nằm ngay trong chat nhưng **không còn dạng thẻ mà app tìm**. Thẻ đó giờ chỉ còn ở cột Library bên phải, nên app chỉ thấy bài khi Library hiện ra. Ngoài ra, khi ô nhập trống, Flow Music **không còn nút Gửi**, nên app tưởng Producer vẫn đang bận và cứ chờ.
 - Giờ app đọc **đúng bài trong chat của phiên đó** (có tên và thời lượng). Bài xong, không còn hàng "đang tạo" và Producer không bận thì app **tải MP3 ngay**. Thời lượng lấy luôn trên hàng bài, không phải chờ đọc file nghe thử.

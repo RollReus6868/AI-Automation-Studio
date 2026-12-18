@@ -35,6 +35,7 @@ const DD = require('./src/main/don-dep');   // 1.4.12 dọn dữ liệu thừa (
 const { QuanLyFootage } = require('./src/main/footage');   // 1.6.0 tải footage Pexels / Pixabay theo cảnh
 const { QuanLyMotion, taoTienTrinhCon } = require('./src/main/motion');   // 1.7.0 video motion graphic theo cảnh (Remotion)
 const { QuanLyDashboard } = require('./src/main/dashboard');   // 1.8.0 Dashboard: chạy cả quy trình của một dự án tổng
+const { QuanLyAmThanh } = require('./src/main/am-thanh');   // 1.9.0 tải hiệu ứng âm thanh theo _am_thanh.xlsx (Freesound / ElevenLabs)
 
 // Thư mục dữ liệu riêng (phiên đăng nhập, cài đặt, hàng đợi) — PHẢI trước whenReady.
 app.setPath('userData', process.env.MUSE_DATA_DIR ||
@@ -51,7 +52,7 @@ const DUOI_ANH = /\.(png|jpe?g|webp|gif|bmp)$/i;
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp' };
 
 let win = null;
-let store, storeFlow, taiKhoan, dieuPhoi, capNhat, tabsFlow, mayFlow, taiVeFlow, footage, motion, dashboard;
+let store, storeFlow, taiKhoan, dieuPhoi, capNhat, tabsFlow, mayFlow, taiVeFlow, footage, motion, dashboard, amThanh;
 const nhatKy = [];
 let henBao = null;
 let soDongGhi = 0;
@@ -177,6 +178,7 @@ function trangThai() {
     ramMayGB: Math.round(os.totalmem() / 1073741824 * 10) / 10,   // 1.4.13: gợi ý ô RAM tối đa
     nenTang: process.platform,
     footage: footage ? footage.trangThai() : null,   // 1.6.0
+    amThanh: amThanh ? amThanh.trangThai() : null,   // 1.9.0
     motion: motion ? motion.trangThai() : null,      // 1.7.0
     dashboard: dashboard ? dashboard.trangThai() : null,   // 1.8.0
     dangNhap: dangNhap ? { id: dangNhap.id, khung: dangNhap.view.getBounds() } : null
@@ -1462,6 +1464,35 @@ const LENH = {
   footageTayHien: () => { if (cuaSoTay && !cuaSoTay.isDestroyed()) { cuaSoTay.show(); cuaSoTay.focus(); return { ok: true }; } return footage.tay.bat ? footage.tayMoCanh() : { ok: false, loi: 'Chưa mở Tải tay' }; },
   footageTayDong: () => footage.tayDong(),
 
+  // 1.9.0 Âm thanh (Freesound CC0 / ElevenLabs) theo file _am_thanh.xlsx — src/main/am-thanh.js
+  amDatCaiDat: (c) => amThanh.datCaiDat(c),
+  amMoFile: async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Mở file âm thanh (<tên>_am_thanh.xlsx)', properties: ['openFile'],
+      filters: [{ name: 'File âm thanh theo cảnh', extensions: ['xlsx', 'csv'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    return amThanh.napTep(r.filePaths[0]);   // lưu vào thư mục SFX cạnh file
+  },
+  amNapTep: ({ tep, thuMuc }) => amThanh.napTep(tep, thuMuc),
+  amChonThuMuc: async () => {
+    const d = amThanh.ds;
+    const r = await dialog.showOpenDialog(win, { title: 'Thư mục lưu âm thanh (thư mục SFX trong folder VIDEO của project CapCut Draft Studio)',
+      defaultPath: d && d.thuMuc, properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    amThanh.datThuMuc(r.filePaths[0]);
+    return r.filePaths[0];
+  },
+  amChay: () => {
+    const loi = amThanh.loiTruocChay();
+    if (loi) return { ok: false, loi };
+    amThanh.chay().catch((e) => log('error', `❌ Âm thanh: ${e.message}`));
+    return { ok: true };
+  },
+  amDung: () => amThanh.dungLai(),
+  amDoi: ({ khoa }) => amThanh.doi(khoa),
+  amBo: ({ khoa }) => amThanh.bo(khoa),
+  amLayLai: ({ khoa }) => amThanh.layLai(khoa),
+  amXoaDs: () => amThanh.xoaDs(),
+
   // 1.8.0 Dashboard — src/main/dashboard.js
   dashChonGoc: async ({ duAn } = {}) => {
     const r = await dialog.showOpenDialog(win, { title: 'Chọn thư mục dự án tổng (chứa file prompt ảnh, animation, nhạc, motion, footage…)',
@@ -1599,6 +1630,12 @@ app.whenReady().then(() => {
     mauTay: process.env.FOOTAGE_TAY_URL || '',     // bài kiểm: trang stock giả
     goc: { pexels: process.env.FOOTAGE_PEXELS_URL || undefined, pixabay: process.env.FOOTAGE_PIXABAY_URL || undefined }
   });
+  // 1.9.0: hiệu ứng âm thanh theo _am_thanh.xlsx qua API Freesound / ElevenLabs (AM_*_URL: máy chủ giả của bài kiểm).
+  amThanh = new QuanLyAmThanh({
+    store, log, bao: () => baoTrangThai(),
+    fetch: (u, o) => net.fetch(u, o),
+    goc: { freesound: process.env.AM_FREESOUND_URL || undefined, elevenlabs: process.env.AM_ELEVEN_URL || undefined }
+  });
   // 1.7.0: video motion graphic theo cảnh — vẽ ở tiến trình con (Remotion + Chrome Headless Shell / Chrome / Edge).
   motion = new QuanLyMotion({ store, log, bao: () => baoTrangThai(), thuMucDuAn: thuMucVideosDuAn, taoTienTrinh: taoTienTrinhMotion });
 
@@ -1684,7 +1721,7 @@ app.whenReady().then(() => {
     }
   });
   // 1.8.0: Dashboard — dự án tổng (một thư mục chứa mọi file đầu vào), bật / tắt từng mục, Chạy tất cả, báo cáo, hẹn giờ.
-  dashboard = new QuanLyDashboard({ store, dieuPhoi, motion, footage, log, bao: () => baoTrangThai(), duAnMacDinh: () => (dieuPhoi.duAn[0] || {}).id });
+  dashboard = new QuanLyDashboard({ store, dieuPhoi, motion, footage, amThanh, log, bao: () => baoTrangThai(), duAnMacDinh: () => (dieuPhoi.duAn[0] || {}).id });
   setInterval(() => { try { dashboard.tick(); } catch (err) { log('error', `❌ Dashboard: ${err.message}`); } }, 2000);
 
   capNhat = new BoCapNhat({
@@ -1727,7 +1764,7 @@ app.whenReady().then(() => {
     setInterval(() => capNhat.kiemTra({ imLang: true }), 4 * 3600 * 1000);
   }
   // Bài kiểm thử: MUSE_TEST=tests/<bài>.js nhận đúng các đối tượng app đang dùng.
-  if (process.env.MUSE_TEST) require(path.resolve(process.env.MUSE_TEST))({ win, app, LENH, dieuPhoi, taiKhoan, nhatKy, tabsFlow, mayFlow, storeFlow, docRam, baoRam, store, footage, motion, dashboard });
+  if (process.env.MUSE_TEST) require(path.resolve(process.env.MUSE_TEST))({ win, app, LENH, dieuPhoi, taiKhoan, nhatKy, tabsFlow, mayFlow, storeFlow, docRam, baoRam, store, footage, motion, dashboard, amThanh });
 });
 
 let dangThoat = false;       // đang cài bản mới lúc thoát
@@ -1743,6 +1780,7 @@ app.on('before-quit', (e) => {
   }
   try { dieuPhoi && dieuPhoi.dong(); } catch (_) {}
   try { motion && motion.dangChay && motion.dungLai(); } catch (_) {}   // 1.7.0: tắt tiến trình vẽ + Chrome của nó
+  try { amThanh && amThanh.dangChay && amThanh.dungLai(); } catch (_) {}   // 1.9.0
   try { tabsFlow && tabsFlow.closeAll(); } catch (_) {}
   try { store && store.close(); } catch (_) {}
   try { storeFlow && storeFlow.close(); } catch (_) {}
