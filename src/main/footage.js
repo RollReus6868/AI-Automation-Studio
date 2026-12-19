@@ -30,6 +30,12 @@ const TRANG_TAY = {
   // Dạng địa chỉ tìm của Storyblocks chưa đo trên trang thật — trang không mở đúng thì bấm "Chép từ khoá" rồi dán vào ô tìm.
   storyblocks: { ten: 'Storyblocks', tim: (q) => `https://www.storyblocks.com/video/search/${slugTim(q)}` }
 };
+// ── 1.9.1 Chế độ Tải tay: cảnh nào được mở lần lượt. 'loi' / 'tatCa' chỉ mở Pexels (Pixabay vẫn tải bằng API như cũ). ──
+const CHE_DO_TAY = {
+  thieu: { ten: 'cảnh còn thiếu', chiPexels: false },   // Chờ + Lỗi (như trước 1.9.1)
+  loi: { ten: 'lại cảnh lỗi', chiPexels: true },         // chỉ cảnh Lỗi
+  tatCa: { ten: 'toàn bộ', chiPexels: true }             // mọi cảnh trừ cảnh đã Bỏ, kể cả cảnh đã có clip (clip cũ vào _bo khi tải)
+};
 // ── 1.8.1 Không dùng lại clip của các dự án gần đây ──
 const GIU_LICH_SU = 60;   // số danh sách footage nhớ trong lịch sử clip đã dùng
 const laIdThat = (id) => /^(pexels|pixabay|storyblocks)-./.test(String(id || ''));
@@ -343,7 +349,8 @@ class QuanLyFootage {
     this.hetLuot = {};   // nguồn → thời điểm được gọi lại (429 / hết lượt)
     this.boNho = new Map();   // khoá tìm → { luc, json }
     // 1.6.6 Tải tay: { bat, trang, so (cảnh đang chờ bạn tải), k (cụm từ khoá đang mở), boQua:Set, dangTai, xong (số clip phiên này) }
-    this.tay = { bat: false, trang: 'pexels', so: null, k: 0, boQua: new Set(), dangTai: null, xong: 0 };
+    // 1.9.1: cheDo (CHE_DO_TAY), daLam:Set = cảnh đã tải xong trong phiên (chế độ "toàn bộ" không mở lại).
+    this.tay = { bat: false, trang: 'pexels', so: null, k: 0, boQua: new Set(), dangTai: null, xong: 0, cheDo: 'thieu', daLam: new Set() };
     this.lanBaoTienDo = 0;
   }
 
@@ -865,11 +872,19 @@ class QuanLyFootage {
   // App KHÔNG bấm gì trên trang: o.tay.mo(trang, url, tieuDe) chỉ mở cửa sổ hiện ở trang tìm của cảnh, bạn tự chọn clip
   // và bấm Download. main bắt file bạn tải (will-download của phiên trang đó) → tayNhanTai → tayXongTai → cảnh kế.
 
-  /** Cảnh còn cần footage (Chờ / Lỗi), chưa bỏ qua trong phiên tải tay này; ưu tiên cảnh sau tuSo. */
+  /** 1.9.1: cảnh thuộc chế độ tải tay đang chọn (chưa xét Bỏ qua). */
+  tayHopCheDo(x) {
+    const t = this.tay;
+    if (t.cheDo === 'loi') return x.trangThai === 'loi';
+    if (t.cheDo === 'tatCa') return x.trangThai !== 'bo' && x.trangThai !== 'tai' && !t.daLam.has(x.so);
+    return x.trangThai === 'cho' || x.trangThai === 'loi';
+  }
+
+  /** Cảnh kế theo chế độ (mặc định: Chờ / Lỗi), chưa bỏ qua trong phiên tải tay này; ưu tiên cảnh sau tuSo. */
   tayCanhKe(tuSo) {
     const d = this.ds;
     if (!d) return null;
-    const con = d.canh.filter((x) => (x.trangThai === 'cho' || x.trangThai === 'loi') && !this.tay.boQua.has(x.so));
+    const con = d.canh.filter((x) => this.tayHopCheDo(x) && !this.tay.boQua.has(x.so));
     return con.find((x) => tuSo == null || x.so > tuSo) || con[0] || null;
   }
 
@@ -878,9 +893,10 @@ class QuanLyFootage {
     const x = d && t.so != null ? d.canh.find((y) => y.so === t.so) : null;
     return {
       bat: t.bat, trang: t.trang, tenTrang: (TRANG_TAY[t.trang] || {}).ten || t.trang, xong: t.xong,
+      cheDo: t.cheDo, tenCheDo: (CHE_DO_TAY[t.cheDo] || CHE_DO_TAY.thieu).ten,
       so: x ? x.so : null, canh: x ? x.canh : '', tuKhoa: x ? x.tuKhoa[t.k] || '' : '', k: t.k, soTuKhoa: x ? x.tuKhoa.length : 0,
       url: x ? this.tayUrl(x) : '', boQua: [...t.boQua], trung: t.trung || '', xemTrung: t.xemTrung || '',
-      con: d ? d.canh.filter((y) => y.trangThai === 'cho' || y.trangThai === 'loi').length : 0,
+      con: d ? d.canh.filter((y) => this.tayHopCheDo(y)).length : 0,
       dangTai: t.dangTai && { so: t.dangTai.so, canh: t.dangTai.canh, ten: t.dangTai.tenGoc, nhan: t.dangTai.nhan || 0, tong: t.dangTai.tong || 0 }
     };
   }
@@ -902,17 +918,30 @@ class QuanLyFootage {
     return { ok: true, so: x.so, canh: x.canh, url: this.tayUrl(x) };
   }
 
-  /** Bắt đầu tải tay (nút "Tải tay" của danh sách, hoặc nút của một dòng → so). */
-  tayBatDau({ trang, so } = {}) {
+  /**
+   * Bắt đầu tải tay (nút "Mở trang tải tay" của danh sách, hoặc nút của một dòng → so).
+   * 1.9.1 cheDo: 'loi' (Tải tay lại cảnh lỗi) / 'tatCa' (Tải tay toàn bộ) — luôn mở Pexels, bắt đầu vòng mới;
+   * 'thieu' = Chờ + Lỗi như cũ. Không truyền cheDo → giữ chế độ đang chạy (mới mở thì 'thieu').
+   */
+  tayBatDau({ trang, so, cheDo } = {}) {
     const d = this.ds;
     if (!d) return { ok: false, loi: 'Chưa mở danh sách footage' };
     if (this.dangChay) return { ok: false, loi: 'Đang tải bằng API — bấm Dừng trước' };
     const t = this.tay;
+    const cd = CHE_DO_TAY[cheDo] ? cheDo : null;
+    if (cd && CHE_DO_TAY[cd].chiPexels) trang = 'pexels';
+    const cu = { cheDo: t.cheDo, boQua: t.boQua, xong: t.xong, daLam: t.daLam, trang: t.trang };   // không có cảnh nào → trả lại như cũ
     if (trang && TRANG_TAY[trang]) {
       t.trang = trang;
-      if (this.caiDat.tayTrang !== trang) this.store.set({ footage: { ...this.caiDat, tayTrang: trang } });
+      // Nút chế độ chỉ-Pexels không đổi trang bạn chọn ở ô Tải tay.
+      if (!(cd && CHE_DO_TAY[cd].chiPexels) && this.caiDat.tayTrang !== trang) this.store.set({ footage: { ...this.caiDat, tayTrang: trang } });
     } else if (!t.bat) t.trang = this.caiDat.tayTrang;
-    if (!t.bat) { t.boQua = new Set(); t.xong = 0; }
+    const moi = !t.bat || !!cd;   // vòng mới: đếm lại bỏ qua / số clip / cảnh đã làm
+    if (moi) { t.boQua = new Set(); t.xong = 0; t.daLam = new Set(); }
+    if (cd) t.cheDo = cd;
+    else if (!t.bat) t.cheDo = 'thieu';
+    // Đổi sang trang khác Pexels giữa chế độ chỉ-Pexels → về chế độ cảnh còn thiếu.
+    if (CHE_DO_TAY[t.cheDo].chiPexels && t.trang !== 'pexels') t.cheDo = 'thieu';
     let x = null;
     if (so != null) {
       x = d.canh.find((y) => y.so === +so);
@@ -920,9 +949,19 @@ class QuanLyFootage {
       if (x.trangThai === 'bo') this.traLai(d, x);
       t.boQua.delete(x.so);
     } else x = this.tayCanhKe(null);
-    if (!x) return { ok: false, loi: 'Mọi cảnh đã có footage (hoặc đã bỏ) — bấm "Tải tay" ở một dòng để tải lại cảnh đó' };
+    if (!x) {
+      const loi = t.cheDo === 'loi' ? 'Không có cảnh nào bị Lỗi'
+        : t.cheDo === 'tatCa' ? 'Không có cảnh nào để tải (mọi cảnh đã Bỏ)'
+          : 'Mọi cảnh đã có footage (hoặc đã bỏ) — bấm "Tải tay" ở một dòng để tải lại cảnh đó';
+      if (t.bat) Object.assign(t, cu); else t.cheDo = 'thieu';
+      return { ok: false, loi };
+    }
     t.bat = true; t.so = x.so; t.k = 0;
-    if (!t.daBao) {
+    if (cd && cd !== 'thieu') {
+      t.daBao = true;
+      const so = d.canh.filter((y) => this.tayHopCheDo(y)).length;
+      this.log('info', `🖐 Tải tay ${CHE_DO_TAY[cd].ten} trên Pexels: ${so} cảnh — app mở lần lượt từng cảnh, bạn chọn clip và tự bấm Download, app lưu thành <số cảnh>.mp4 vào ${d.thuMuc}${cd === 'tatCa' ? ' (clip cũ của cảnh chuyển vào _bo)' : ''}`);
+    } else if (!t.daBao) {
       t.daBao = true;
       this.log('info', `🖐 Tải tay ${TRANG_TAY[t.trang].ten}: đăng nhập trong cửa sổ nếu cần, chọn clip rồi tự bấm Download — app lưu thành <số cảnh>.mp4 vào ${d.thuMuc} rồi mở cảnh kế`);
     }
@@ -952,7 +991,7 @@ class QuanLyFootage {
   tayDaDong() {
     const t = this.tay;
     if (!t.bat) return { ok: true };
-    t.bat = false; t.so = null; t.daBao = false;
+    t.bat = false; t.so = null; t.daBao = false; t.cheDo = 'thieu';
     if (t.xong) this.log('info', `🖐 Đóng Tải tay: phiên này lưu ${t.xong} clip`);
     this.bao();
     return { ok: true };
@@ -997,7 +1036,7 @@ class QuanLyFootage {
     }
     t.trung = '';
     const tep = path.join(d.thuMuc, tenFootage(this.caiDat.mauTen, x).replace(/\.mp4$/i, duoi));
-    t.dangTai = { so: x.so, canh: x.canh, id, tenGoc: String(tenGoc || ''), tep, tepTam: `${tep}.part`, nhan: 0, tong: 0 };
+    t.dangTai = { so: x.so, canh: x.canh, id, tenGoc: String(tenGoc || ''), tep, tepTam: `${tep}.part`, nhan: 0, tong: 0, ttCu: x.trangThai };
     x.trangThai = 'tai'; x.loi = '';
     this.luu(d);
     this.log('info', `🖐 Cảnh ${x.canh}: đang tải "${tenGoc}" → ${path.basename(tep)}`);
@@ -1025,7 +1064,8 @@ class QuanLyFootage {
     if (ok && byte < 1024) ok = false;
     if (!ok || !x) {
       try { fs.rmSync(g.tepTam, { force: true }); } catch (_) {}
-      if (x) { x.trangThai = x.clip ? 'xong' : 'loi'; x.loi = `Tải tay không xong (${trangThaiTai || 'file rỗng'}) — bấm Download lại`; }
+      // 1.9.1: cảnh đã có file (kể cả file có sẵn, không có clip) giữ Đã có — file cũ chưa bị đụng.
+      if (x) { x.trangThai = x.clip || g.ttCu === 'xong' ? 'xong' : 'loi'; x.loi = `Tải tay không xong (${trangThaiTai || 'file rỗng'}) — bấm Download lại`; }
       this.luu(d);
       this.log('warning', `🖐 Cảnh ${g.canh}: tải không xong (${trangThaiTai || 'file rỗng'})`);
       return { ok: false };
@@ -1041,6 +1081,7 @@ class QuanLyFootage {
     Object.assign(x, { tepRa: g.tep, trangThai: 'xong', loi: '', coSan: false, ungVien: null, viTri: -1 });
     delete x.matFile;
     t.xong++;
+    t.daLam.add(x.so);
     this.ghiNguon(d);
     this.log('success', `🖐 Cảnh ${x.canh}: ${TEN_NGUON[nguon]} · ${(byte / 1048576).toFixed(1)} MB → ${g.tep}`);
     if (!/\.mp4$/i.test(g.tep)) this.log('warning', `🖐 Cảnh ${x.canh} lưu đuôi ${path.extname(g.tep)} — CapCut Draft Studio có thể chỉ đọc .mp4, nên chọn bản MP4 nếu trang có`);
@@ -1049,11 +1090,15 @@ class QuanLyFootage {
       const ke = this.tayCanhKe(x.so);
       t.so = ke ? ke.so : null; t.k = 0;
       this.luu(d);
-      if (!ke) this.log('success', `🖐 Tải tay: mọi cảnh trong danh sách đã có footage (hoặc đã bỏ qua)`);
+      if (!ke) {
+        this.log('success', t.cheDo === 'loi' ? `🖐 Tải tay lại cảnh lỗi: hết cảnh Lỗi (hoặc đã bỏ qua) — phiên này lưu ${t.xong} clip`
+          : t.cheDo === 'tatCa' ? `🖐 Tải tay toàn bộ: đã đi hết mọi cảnh (trừ cảnh bỏ qua / đã Bỏ) — phiên này lưu ${t.xong} clip`
+            : `🖐 Tải tay: mọi cảnh trong danh sách đã có footage (hoặc đã bỏ qua)`);
+      }
       this.tayMoCanh();
     } else this.luu(d);
     return { ok: true, tep: g.tep };
   }
 }
 
-module.exports = { QuanLyFootage, idTuTrang, idTuTai, xepDaDang, TRANG_TAY, urlTimTay, slugTim, doKhop, tachTu, cauTim, TU_HIEN_DAI, docHang, docFileFootage, chuanPexels, chuanPixabay, xepUngVien, chonTep, coChuTranh, tenFootage, chuoiSo, tenDanhSach, FOOTAGE_MAC_DINH };
+module.exports = { QuanLyFootage, CHE_DO_TAY, idTuTrang, idTuTai, xepDaDang, TRANG_TAY, urlTimTay, slugTim, doKhop, tachTu, cauTim, TU_HIEN_DAI, docHang, docFileFootage, chuanPexels, chuanPixabay, xepUngVien, chonTep, coChuTranh, tenFootage, chuoiSo, tenDanhSach, FOOTAGE_MAC_DINH };

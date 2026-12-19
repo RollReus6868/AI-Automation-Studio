@@ -1458,7 +1458,7 @@ const LENH = {
   footageLayLai: ({ so }) => footage.layLai(so),
   footageXoaDs: () => footage.xoaDs(),
   // 1.6.6 Tải tay: app mở trang tìm của cảnh, bạn tự bấm Download, app đặt tên + lưu vào thư mục của danh sách.
-  footageTayMo: ({ trang, so } = {}) => footage.tayBatDau({ trang, so }),
+  footageTayMo: ({ trang, so, cheDo } = {}) => footage.tayBatDau({ trang, so, cheDo }),   // 1.9.1 cheDo: loi / tatCa (Pexels)
   footageTayTuKhoa: () => footage.tayTuKhoaKhac(),
   footageTayBoQua: () => footage.tayBoQua(),
   footageTayHien: () => { if (cuaSoTay && !cuaSoTay.isDestroyed()) { cuaSoTay.show(); cuaSoTay.focus(); return { ok: true }; } return footage.tay.bat ? footage.tayMoCanh() : { ok: false, loi: 'Chưa mở Tải tay' }; },

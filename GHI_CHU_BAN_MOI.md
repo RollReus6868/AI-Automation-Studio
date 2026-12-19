@@ -1,4 +1,15 @@
-# AI Automation Studio 1.9.0
+# AI Automation Studio 1.9.1
+
+- **Mới: hai nút Pexels trong khung Tải tay của trang Footage — "Tải tay lại cảnh lỗi" và "Tải tay toàn bộ".** Dành cho khi không có khoá API Pexels (Pexels đã ngừng cấp khoá mới).
+  - **Tải tay lại cảnh lỗi:** app mở lần lượt trang tìm Pexels của **mọi cảnh đang Lỗi**, đúng từ khoá của cảnh.
+  - **Tải tay toàn bộ:** app mở lần lượt **mọi cảnh** (trừ cảnh đã Bỏ), kể cả cảnh đã có clip. Clip cũ chỉ chuyển vào thư mục `_bo` khi bạn tải clip mới cho cảnh đó; cảnh muốn giữ clip cũ thì bấm **Bỏ qua cảnh**.
+  - Mỗi cảnh bạn xem, chọn clip và **tự bấm Download** (một cú bấm). App đặt tên theo số cảnh (vd `0047.mp4`), lưu vào thư mục `Videos` rồi tự mở cảnh kế. Khung Tải tay ghi còn bao nhiêu cảnh.
+- **Vì sao app không tự bấm Download thay bạn:** điều khoản Pexels (mục 8) cấm dùng chương trình / robot để tự thu thập nội dung và cấm sao chép hàng loạt. Bạn tự bấm thì đúng điều khoản; app chỉ lo mở đúng trang, đặt tên và cất file.
+- Tải tay hỏng ở cảnh đã có file thì cảnh vẫn giữ **Đã có** (file cũ không bị đụng), không chuyển sang Lỗi.
+- Pixabay vẫn tải bằng API như cũ. Nút **Mở trang tải tay** (Pexels / Pixabay / Storyblocks, cảnh Chờ + Lỗi) giữ nguyên.
+- Mọi thứ khác giữ nguyên như 1.9.0.
+
+## Bản 1.9.0
 
 - **Mới: trang Âm thanh — app tự tìm và tải hiệu ứng âm thanh theo file `<tên>_am_thanh.xlsx`, bạn không phải tự đi tìm nữa.** Mỗi dòng tiếng chuyển cảnh, tiếng nhấn, tiếng dẫn, tiếng vật, tiếng nền (cột `loai` CHUYEN / NHAN / DAN / SFX / NEN) được tìm theo cột `tu_khoa` trên **Freesound** (chỉ lấy tiếng giấy phép **CC0**, đúng độ dài từng loại: chuyển cảnh ngắn, tiếng nền dài), rồi lưu vào thư mục `SFX` cạnh file. Tên file chính là cụm từ khoá đầu (vd `soft whoosh transition.mp3`), nên **CapCut Draft Studio 0.10.0** bật *Nhạc và hiệu ứng theo file âm thanh* là tự đặt đúng cảnh.
 - Freesound không có tiếng hợp thì app nhờ **ElevenLabs** tạo tiếng từ từ khoá (nếu bạn dán khoá ElevenLabs; tính credit gói của bạn). Ở ô *Nguồn dùng* chọn được: tự động (Freesound trước), chỉ Freesound, hoặc chỉ ElevenLabs.
