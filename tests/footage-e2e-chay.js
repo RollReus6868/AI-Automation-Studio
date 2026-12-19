@@ -208,6 +208,47 @@ module.exports = function e2eFootage({ win, app, footage, LENH, dieuPhoi }) {
       kiem(!cuaSoTay() && !footage.tay.bat, 'cửa sổ tải tay đóng, hết chế độ tải tay');
       await cho(() => js("document.querySelector('#ftTayDang').hidden && !document.querySelector('#ftChay').disabled"), 5000, 'giao diện về bình thường');
       kiem(await js("document.querySelector('#ftTayDang').hidden && !document.querySelector('#ftChay').disabled"), 'đóng tải tay: nút Tải footage bật lại');
+
+      ghi('-- 7b. 1.9.1 Tải tay lại cảnh lỗi / Tải tay toàn bộ (Pexels): app mở lần lượt, NGƯỜI DÙNG bấm Download');
+      const boCua = (so) => (fs.existsSync(path.join(thu3, '_bo')) ? fs.readdirSync(path.join(thu3, '_bo')).filter((f) => f.startsWith(so)).length : 0);
+      Object.assign(canh(31), { trangThai: 'loi', loi: 'giả lỗi' });
+      footage.luu(footage.ds);
+      await cho(() => js("!document.querySelector('#ftTayLoi').disabled && /\\(1\\)/.test(document.querySelector('#ftTayLoi').textContent)"), 5000, 'nút Tải tay lại cảnh lỗi (1)');
+      kiem(await js("/Tải tay lại cảnh lỗi \\(1\\)/.test(document.querySelector('#ftTayLoi').textContent) && /Tải tay toàn bộ \\(2\\)/.test(document.querySelector('#ftTayTatCa').textContent)"), 'hai nút Pexels ghi số cảnh');
+      kiem(await js("document.querySelector('#ftTayTrang').value") === 'pixabay', 'ô trang vẫn là Pixabay trước khi bấm');
+      kiem(await bam('#ftTayLoi'), 'bấm Tải tay lại cảnh lỗi');
+      await cho(() => cuaSoTay() && /stone%20well%20village/.test(cuaSoTay().webContents.getURL()), 10000, 'cửa sổ mở cảnh lỗi 31');
+      w = cuaSoTay();
+      kiem(!!w && /trang=pexels/.test(w.webContents.getURL()) && /cảnh 0031/.test(w.getTitle()), `chế độ lỗi: mở trang Pexels của cảnh 31 (${w && w.webContents.getURL()})`);
+      kiem(footage.store.data.footage.tayTrang === 'pixabay', 'trang đã chọn ở ô Tải tay không đổi');
+      await cho(() => js("/lại cảnh lỗi/.test(document.querySelector('#ftTayChu').textContent) && document.querySelector('#ftTayLoi').classList.contains('dang')"), 5000, 'giao diện ghi chế độ lỗi');
+      kiem(await js("/lại cảnh lỗi/.test(document.querySelector('#ftTayChu').textContent) && /còn 1 cảnh Lỗi/.test(document.querySelector('#ftTayChu').textContent)"), 'khung Tải tay ghi chế độ + còn 1 cảnh Lỗi');
+      await cho(() => w.webContents.executeJavaScript("document.querySelector('#q') && /stone well/.test(document.querySelector('#q').textContent)").catch(() => false), 10000, 'trang cảnh 31 nạp xong');
+      await w.webContents.executeJavaScript("document.querySelector('#tai').click()");
+      await cho(() => canh(31).trangThai === 'xong' && !footage.tay.dangTai, 15000, 'cảnh 31 tải lại xong');
+      kiem(canh(31).trangThai === 'xong' && canh(31).clip.nguon === 'pexels' && boCua('0031') === 1, 'cảnh lỗi 31 lưu lại, nguồn Pexels, clip cũ vào _bo');
+      await cho(() => js("/Hết cảnh Lỗi/.test(document.querySelector('#ftTayChu').textContent)"), 5000, 'báo hết cảnh lỗi');
+      kiem(await js("/Hết cảnh Lỗi/.test(document.querySelector('#ftTayChu').textContent)"), 'hết cảnh lỗi: báo "Hết cảnh Lỗi", không mở cảnh 30 (đã có)');
+      kiem(await bam('#ftTayTatCa'), 'bấm Tải tay toàn bộ');
+      await cho(() => js("!document.querySelector('#phu').hidden && /Tải tay toàn bộ 2 cảnh/.test(document.querySelector('#hopTieuDe').textContent)"), 5000, 'hộp xác nhận Tải tay toàn bộ');
+      kiem(await bam('#hopOk'), 'xác nhận Tải tay toàn bộ');
+      await cho(() => /ancient%20harbor/.test(w.webContents.getURL()) && /cảnh 0030/.test(w.getTitle()), 10000, 'toàn bộ: mở cảnh 30 (đã có clip)');
+      kiem(/trang=pexels/.test(w.webContents.getURL()) && /cảnh 0030/.test(w.getTitle()), 'toàn bộ: bắt đầu từ cảnh 30 dù đã có clip, trang Pexels');
+      for (const [so, q] of [[30, 'harbor'], [31, 'stone well']]) {
+        await cho(() => w.webContents.executeJavaScript(`document.querySelector('#q') && /${q}/.test(document.querySelector('#q').textContent)`).catch(() => false), 10000, `trang cảnh ${so} nạp xong`);
+        const bo = path.join(thu3, '_bo', `00${so}.mp4`);
+        fs.rmSync(bo, { force: true });   // _bo giữ một bản mỗi tên → xoá trước để thấy clip cũ chuyển vào
+        await w.webContents.executeJavaScript("document.querySelector('#tai').click()");
+        await cho(() => footage.tay.daLam.has(so) && !footage.tay.dangTai, 15000, `toàn bộ: cảnh ${so} tải lại`);
+        kiem(footage.tay.daLam.has(so) && fs.existsSync(bo) && fs.existsSync(path.join(thu3, `00${so}.mp4`)) && canh(so).clip.nguon === 'pexels', `toàn bộ: cảnh ${so} lưu clip mới (Pexels), clip cũ vào _bo`);
+      }
+      await cho(() => js("/Đã đi hết mọi cảnh/.test(document.querySelector('#ftTayChu').textContent)"), 5000, 'báo đi hết mọi cảnh');
+      kiem(await js("/Đã đi hết mọi cảnh/.test(document.querySelector('#ftTayChu').textContent)") && footage.tay.so == null, 'toàn bộ: đi hết 2 cảnh thì dừng, không vòng lại');
+      if (process.env.FT_ANH) { win.show(); win.focus(); win.webContents.invalidate(); await ngu(800); await js("document.querySelector('#ftTayKhoi').scrollIntoView()"); await ngu(400); await chup('footage-tay-toan-bo.png'); }
+      kiem(await bam('#ftTayDong'), 'đóng tải tay');
+      await cho(() => !cuaSoTay() && !footage.tay.bat, 5000, 'đóng cửa sổ tải tay');
+      await cho(() => js("document.querySelector('#ftTayTrang').value === 'pixabay'"), 5000, 'ô trang về Pixabay');
+      kiem(await js("document.querySelector('#ftTayTrang').value") === 'pixabay', 'đóng: ô trang về trang đã chọn (Pixabay)');
       LENH.datCaiDat({ duAn: da.id, driveBat: false });
 
       ghi('-- 8. 1.8.1 Không dùng lại clip của các dự án gần đây (ô số dự án trên giao diện)');

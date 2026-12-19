@@ -2264,16 +2264,31 @@
     const t = f.tay || {}, d = f.ds;
     $('#ftTayMo').disabled = !d || !!f.dangChay;
     $('#ftTayTrang').disabled = !d || !!f.dangChay;
+    if (t.bat && document.activeElement !== $('#ftTayTrang')) $('#ftTayTrang').value = t.trang || 'pexels';
+    else if (!t.bat && veTay.bat) $('#ftTayTrang').value = (f.caiDat && f.caiDat.tayTrang) || 'pexels';   // vừa đóng: về trang đã chọn
+    veTay.bat = !!t.bat;
+    // 1.9.1: hai nút Pexels — tải tay lại cảnh lỗi / toàn bộ.
+    const soLoi = d ? d.canh.filter((x) => x.trangThai === 'loi').length : 0;
+    const soTatCa = d ? d.canh.filter((x) => x.trangThai !== 'bo').length : 0;
+    $('#ftTayLoi').disabled = !d || !!f.dangChay || !soLoi;
+    $('#ftTayTatCa').disabled = !d || !!f.dangChay || !soTatCa;
+    datHtml($('#ftTayLoi'), `${ic('rotate-ccw')}<span>Tải tay lại cảnh lỗi${soLoi ? ` (${soLoi})` : ''}</span>`);
+    datHtml($('#ftTayTatCa'), `${ic('download')}<span>Tải tay toàn bộ${soTatCa ? ` (${soTatCa})` : ''}</span>`);
+    $('#ftTayLoi').classList.toggle('dang', !!t.bat && t.cheDo === 'loi');
+    $('#ftTayTatCa').classList.toggle('dang', !!t.bat && t.cheDo === 'tatCa');
     datHtml($('#ftTayMo'), `${ic('external-link')}<span>${t.bat ? 'Mở lại trang của cảnh' : 'Mở trang tải tay'}</span>`);
     const khung = $('#ftTayDang');
     khung.hidden = !t.bat;
     if (!t.bat) return;
     const g = t.dangTai;
     const tienDo = g ? `<div class="ft-tay-tai">${ic('download')}Đang tải cảnh <b>${esc(g.canh)}</b>: ${esc(g.ten)} — ${g.tong ? `${Math.round(g.nhan * 100 / g.tong)}%` : `${(g.nhan / 1048576).toFixed(1)} MB`}</div>` : '';
+    const cheDo = t.cheDo && t.cheDo !== 'thieu' ? ` · tải tay ${esc(t.tenCheDo)}` : '';
+    const conChu = t.cheDo === 'loi' ? `còn ${t.con} cảnh Lỗi` : t.cheDo === 'tatCa' ? `còn ${t.con} cảnh chưa tải lại` : `còn ${t.con} cảnh chưa có footage`;
+    const xongChu = t.cheDo === 'loi' ? '✓ Hết cảnh Lỗi (hoặc đã bỏ qua).' : t.cheDo === 'tatCa' ? '✓ Đã đi hết mọi cảnh (trừ cảnh bỏ qua).' : '✓ Mọi cảnh đã có footage (hoặc đã bỏ qua).';
     const chu = t.so != null
-      ? `<div><b>${esc(t.tenTrang)}</b> · chờ bạn tải cảnh <b class="ft-tay-so">${esc(t.canh)}</b> — từ khoá <code>${esc(t.tuKhoa)}</code>${t.soTuKhoa > 1 ? ` <small class="mo">(cụm ${t.k + 1}/${t.soTuKhoa})</small>` : ''}</div>` +
-        `<small class="mo">Chọn clip trong cửa sổ ${esc(t.tenTrang)} rồi bấm Download → app lưu thành số cảnh và mở cảnh kế. Phiên này đã lưu ${t.xong} clip · còn ${t.con} cảnh chưa có footage${t.boQua && t.boQua.length ? ` · bỏ qua ${t.boQua.length}` : ''}.</small>`
-      : `<div><b>${esc(t.tenTrang)}</b> · ✓ Mọi cảnh đã có footage (hoặc đã bỏ qua). Phiên này lưu ${t.xong} clip.</div><small class="mo">Muốn tải lại một cảnh: bấm <b>Tải tay</b> ở dòng của cảnh đó.</small>`;
+      ? `<div><b>${esc(t.tenTrang)}</b>${cheDo} · chờ bạn tải cảnh <b class="ft-tay-so">${esc(t.canh)}</b> — từ khoá <code>${esc(t.tuKhoa)}</code>${t.soTuKhoa > 1 ? ` <small class="mo">(cụm ${t.k + 1}/${t.soTuKhoa})</small>` : ''}</div>` +
+        `<small class="mo">Chọn clip trong cửa sổ ${esc(t.tenTrang)} rồi bấm Download → app lưu thành số cảnh và mở cảnh kế. Phiên này đã lưu ${t.xong} clip · ${conChu}${t.boQua && t.boQua.length ? ` · bỏ qua ${t.boQua.length}` : ''}.</small>`
+      : `<div><b>${esc(t.tenTrang)}</b>${cheDo} · ${xongChu} Phiên này lưu ${t.xong} clip.</div><small class="mo">Muốn tải lại một cảnh: bấm <b>Tải tay</b> ở dòng của cảnh đó.</small>`;
     const canhBao = [t.xemTrung && `⚠ Trang clip đang mở: clip này đã dùng ở ${t.xemTrung} — chọn clip khác.`, t.trung && `⚠ ${t.trung}.`].filter(Boolean);
     datHtml($('#ftTayChu'), tienDo + canhBao.map((c) => `<div class="ft-tay-trung">${esc(c)}</div>`).join('') + chu);
     for (const id of ['#ftTayTuKhoa', '#ftTayChep', '#ftTayBoQua']) $(id).disabled = t.so == null;
@@ -2312,11 +2327,19 @@
     const goiTay = async (lenh, tham) => {
       const r = await api.call(lenh, tham);
       if (r && r.ok === false) toast(r.loi || 'Lỗi', true);
-      else if (r && r.het) toast('Mọi cảnh đã có footage');
+      else if (r && r.het) toast(((S.footage || {}).tay || {}).cheDo === 'loi' ? 'Hết cảnh Lỗi' : 'Mọi cảnh đã có footage');
       return r;
     };
     $('#ftTayMo').onclick = () => goiTay('footageTayMo', { trang: $('#ftTayTrang').value });
     $('#ftTayTrang').onchange = () => { const t = S.footage && S.footage.tay; if (t && t.bat) goiTay('footageTayMo', { trang: $('#ftTayTrang').value, so: t.so == null ? undefined : t.so }); };
+    $('#ftTayLoi').onclick = () => goiTay('footageTayMo', { cheDo: 'loi' });   // 1.9.1
+    $('#ftTayTatCa').onclick = async () => {
+      const d = S.footage && S.footage.ds;
+      if (!d) return;
+      const so = d.canh.filter((x) => x.trangThai !== 'bo').length, coClip = d.canh.filter((x) => x.trangThai === 'xong').length;
+      if (!await xacNhan(`Tải tay toàn bộ ${so} cảnh trên Pexels?`, `App mở lần lượt trang tìm Pexels của từng cảnh (cảnh đã Bỏ thì không). Mỗi cảnh bạn chọn clip và tự bấm Download, app lưu thành số cảnh rồi mở cảnh kế.${coClip ? ` ${coClip} cảnh đã có clip: clip cũ chỉ chuyển vào thư mục _bo khi bạn tải clip mới — muốn giữ cảnh nào thì bấm Bỏ qua cảnh.` : ''}`, 'Bắt đầu')) return;
+      goiTay('footageTayMo', { cheDo: 'tatCa' });
+    };
     $('#ftTayTuKhoa').onclick = () => goiTay('footageTayTuKhoa');
     $('#ftTayBoQua').onclick = () => goiTay('footageTayBoQua');
     $('#ftTayHien').onclick = () => goiTay('footageTayHien');

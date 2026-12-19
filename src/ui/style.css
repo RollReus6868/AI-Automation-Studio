@@ -637,6 +637,7 @@ label > .ap { margin-left: 6px; }
 .ft-so-o input { width: 70px; }
 .ft-dong.ft-dang-tay { outline: 2px solid var(--tim); outline-offset: -2px; }
 .ft-nut .nut-vien.nho.dang { border-color: var(--tim); color: var(--tim); }
+.ft-tay .nut-vien.dang { border-color: var(--tim); color: var(--tim); }   /* 1.9.1 chế độ tải tay đang chạy */
 .ft-tom-tat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 4px 0 10px; font-size: 13px; color: var(--chu-phu); }
 .ft-tom-tat b { color: var(--chu); }
 .ft-tom-tat .ft-so { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }

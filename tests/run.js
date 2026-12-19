@@ -4696,6 +4696,88 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     } finally { fs.rmSync(tam, { recursive: true, force: true }); }
   });
 
+  testAsync('1.9.1 Tải tay lại cảnh lỗi / Tải tay toàn bộ (Pexels): đúng cảnh theo chế độ, luôn mở Pexels, không đổi trang đã chọn, tải hỏng giữ Đã có', async () => {
+    const { ql, tam, store } = dungFootage({});
+    const mo = [];
+    ql.o.tay = { mo: (trang, url, tieuDe) => mo.push({ trang, url, tieuDe }), dong: () => {} };
+    const tai = (tenGoc, byte, ok = true) => {
+      const n = ql.tayNhanTai(tenGoc, '', '');
+      assert.ok(n && n.tepTam, JSON.stringify(n));
+      fs.mkdirSync(path.dirname(n.tepTam), { recursive: true });
+      fs.writeFileSync(n.tepTam, Buffer.alloc(byte, 7));
+      return ql.tayXongTai(ok, `https://www.pexels.com/video/clip-${byte}/`, ok ? 'completed' : 'interrupted');
+    };
+    try {
+      ql.napTep(path.join(__dirname, 'fixture-footage.xlsx'));
+      const thu = ql.ds.thuMuc, canh = (so) => ql.ds.canh.find((x) => x.so === so);
+      fs.mkdirSync(thu, { recursive: true });
+      ql.datCaiDat({ tayTrang: 'pixabay' });
+      // Cảnh 3 Đã có (clip API), 5 + 11 Lỗi, 9 Chờ.
+      fs.writeFileSync(path.join(thu, '0003.mp4'), 'api');
+      Object.assign(canh(3), { trangThai: 'xong', tepRa: path.join(thu, '0003.mp4'), clip: { id: 'pexels-11', nguon: 'pexels', tacGia: 'A', giay: 9, w: 1920, h: 1080 } });
+      Object.assign(canh(5), { trangThai: 'loi', loi: 'Chưa có khoá API Pexels' });
+      Object.assign(canh(11), { trangThai: 'loi', loi: 'không có clip khớp từ khoá' });
+      // ── Tải tay lại cảnh lỗi: chỉ 5 rồi 11, luôn Pexels.
+      let r = ql.tayBatDau({ cheDo: 'loi' });
+      assert.ok(r.ok && r.canh === '0005', JSON.stringify(r));
+      assert.deepStrictEqual([mo[0].trang, mo[0].url], ['pexels', 'https://www.pexels.com/search/videos/night%20sky%20stars%20timelapse/?orientation=landscape']);
+      assert.strictEqual(store.data.footage.tayTrang, 'pixabay', 'nút chế độ Pexels không đổi trang bạn chọn ở ô Tải tay');
+      let tt = ql.trangThai().tay;
+      assert.deepStrictEqual([tt.cheDo, tt.con, tt.trang], ['loi', 2, 'pexels']);
+      assert.ok(/lại cảnh lỗi/.test(tt.tenCheDo));
+      tai('a.mp4', 2000);
+      assert.strictEqual(canh(5).trangThai, 'xong');
+      assert.strictEqual(ql.trangThai().tay.canh, '0011', 'bỏ qua cảnh 9 đang Chờ');
+      tai('b.mp4', 2100);
+      tt = ql.trangThai().tay;
+      assert.deepStrictEqual([tt.so, tt.con, tt.xong, canh(9).trangThai], [null, 0, 2, 'cho']);
+      const soMo = mo.length;
+      r = ql.tayBatDau({ cheDo: 'loi' });
+      assert.ok(!r.ok && /Không có cảnh nào bị Lỗi/.test(r.loi), JSON.stringify(r));
+      assert.deepStrictEqual([ql.tay.cheDo, ql.tay.xong, mo.length], ['loi', 2, soMo], 'không có cảnh → giữ nguyên phiên đang mở');
+      // ── Tải tay toàn bộ: mọi cảnh trừ Bỏ, kể cả cảnh đã có; cảnh 9 có file sẵn (không clip).
+      fs.writeFileSync(path.join(thu, '0009.mp4'), 'co-san');
+      Object.assign(canh(9), { trangThai: 'xong', coSan: true, clip: null, tepRa: path.join(thu, '0009.mp4') });
+      Object.assign(canh(11), { trangThai: 'bo' });
+      r = ql.tayBatDau({ cheDo: 'tatCa' });
+      assert.ok(r.ok && r.canh === '0003', JSON.stringify(r));
+      tt = ql.trangThai().tay;
+      assert.deepStrictEqual([tt.cheDo, tt.con, tt.xong, tt.trang, mo[mo.length - 1].trang], ['tatCa', 3, 0, 'pexels', 'pexels'], 'vòng mới đếm lại; cảnh 11 đã Bỏ không tính');
+      tai('c.mp4', 2200);
+      assert.ok(fs.existsSync(path.join(thu, '_bo', '0003.mp4')) && fs.statSync(path.join(thu, '0003.mp4')).size === 2200, 'clip cũ của cảnh vào _bo');
+      assert.strictEqual(ql.trangThai().tay.canh, '0005', 'cảnh 3 xong thì không mở lại');
+      ql.tayBoQua();
+      assert.strictEqual(ql.trangThai().tay.canh, '0009');
+      // Tải hỏng ở cảnh có file sẵn → vẫn Đã có, file cũ nguyên.
+      tai('d.mp4', 10, false);
+      assert.strictEqual(canh(9).trangThai, 'xong', 'tải hỏng giữ Đã có');
+      assert.strictEqual(fs.readFileSync(path.join(thu, '0009.mp4'), 'utf8'), 'co-san');
+      assert.strictEqual(ql.trangThai().tay.canh, '0009', 'vẫn chờ cảnh 9');
+      tai('e.mp4', 2300);
+      assert.ok(fs.existsSync(path.join(thu, '_bo', '0009.mp4')) && canh(9).clip && canh(9).clip.tay);
+      tt = ql.trangThai().tay;
+      assert.deepStrictEqual([tt.so, tt.con, tt.xong, tt.boQua, canh(11).trangThai], [null, 1, 2, [5], 'bo'], 'đi hết: cảnh bỏ qua (5) còn tính chưa tải lại, cảnh Bỏ (11) không đụng');
+      // Nút Tải tay ở một dòng trong chế độ toàn bộ: mở cảnh đó, xong thì hết (cảnh khác đã làm / bỏ qua).
+      r = ql.tayBatDau({ trang: 'pexels', so: 5 });
+      assert.ok(r.ok && r.canh === '0005' && ql.tay.cheDo === 'tatCa');
+      // Đổi ô trang sang Pixabay giữa chế độ chỉ-Pexels → về chế độ cảnh còn thiếu.
+      r = ql.tayBatDau({ trang: 'pixabay', so: 5 });
+      assert.ok(r.ok && ql.tay.cheDo === 'thieu' && ql.tay.trang === 'pixabay', JSON.stringify(ql.trangThai().tay));
+      ql.tayDong();
+      assert.strictEqual(ql.tay.cheDo, 'thieu');
+      // Tải tay toàn bộ khi mọi cảnh đã Bỏ.
+      for (const x of ql.ds.canh) x.trangThai = 'bo';
+      r = ql.tayBatDau({ cheDo: 'tatCa' });
+      assert.ok(!r.ok && /mọi cảnh đã Bỏ/.test(r.loi) && !ql.tay.bat && ql.tay.cheDo === 'thieu');
+      // Mở trang tải tay thường như cũ (cảnh Chờ + Lỗi) dùng trang đã chọn.
+      Object.assign(canh(9), { trangThai: 'cho' });
+      r = ql.tayBatDau({});
+      assert.ok(r.ok && r.canh === '0009' && ql.tay.cheDo === 'thieu' && mo[mo.length - 1].trang === 'pixabay');
+      JSON.stringify(ql.trangThai());
+      assert.deepStrictEqual(Object.keys(F.CHE_DO_TAY), ['thieu', 'loi', 'tatCa']);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
   test('1.6.6 Tải tay: cửa sổ hiện, phiên riêng, không tự bấm / không chạy script trên trang stock; lệnh + giao diện', () => {
     const m = docNguon('main.js'), ui = docNguon('src/ui/app.js'), html = docNguon('src/ui/index.html', true);
     const khoi = m.slice(m.indexOf('let cuaSoTay = null;'), m.indexOf('function dongCuaSoTay()'));
@@ -4705,7 +4787,9 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     assert.ok(/footage\.tayNhanTai\(item\.getFilename\(\), item\.getURL\(\), trangUrl\)/.test(khoi) && /item\.setSavePath\(r\.tepTam\)/.test(khoi) && /footage\.tayXongTai\(st === 'completed'/.test(khoi));
     for (const l of ['footageTayMo', 'footageTayTuKhoa', 'footageTayBoQua', 'footageTayHien', 'footageTayDong']) assert.ok(new RegExp(`\\n  ${l}: `).test(m), `LENH.${l}`);
     assert.ok(/tay: \{ mo: moCuaSoTay, dong: dongCuaSoTay \}/.test(m) && /mauTay: process\.env\.FOOTAGE_TAY_URL/.test(m));
-    for (const id of ['ftTayTrang', 'ftTayMo', 'ftTayDang', 'ftTayTuKhoa', 'ftTayChep', 'ftTayBoQua', 'ftTayHien', 'ftTayDong']) assert.ok(html.includes(`id="${id}"`), id);
+    for (const id of ['ftTayTrang', 'ftTayMo', 'ftTayDang', 'ftTayTuKhoa', 'ftTayChep', 'ftTayBoQua', 'ftTayHien', 'ftTayDong', 'ftTayLoi', 'ftTayTatCa']) assert.ok(html.includes(`id="${id}"`), id);
+    assert.ok(/footageTayMo: \(\{ trang, so, cheDo \} = \{\}\) => footage\.tayBatDau\(\{ trang, so, cheDo \}\)/.test(m), '1.9.1 LENH truyền chế độ');
+    assert.ok(/goiTay\('footageTayMo', \{ cheDo: 'loi' \}\)/.test(ui) && /goiTay\('footageTayMo', \{ cheDo: 'tatCa' \}\)/.test(ui), '1.9.1 hai nút Pexels');
     assert.ok(/data-ft="tay"/.test(ui) && /goiTay\('footageTayMo', \{ trang: \$\('#ftTayTrang'\)\.value, so \}\)/.test(ui));
   });
 
