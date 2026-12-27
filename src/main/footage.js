@@ -593,7 +593,7 @@ class QuanLyFootage {
       headers = { 'x-api-key': c.coverrKey };
     } else if (nguon === 'wikimedia') {   // haslicense:unrestricted = Public domain / CC0 (vẫn kiểm lại từng file)
       url = `${this.goc.wikimedia}/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrnamespace: '6', gsrlimit: '40',
-        ...(trang > 1 ? { gsroffset: String((trang - 1) * 40) } : {}), gsrsearch: `filetype:video haslicense:unrestricted ${cauTim(tuKhoa)}`, prop: 'videoinfo',
+        ...(trang > 1 ? { gsroffset: String((trang - 1) * 40) } : {}), gsrsearch: `filetype:video haslicense:unrestricted ${this.noiWiki(tuKhoa).join(' ') || cauTim(tuKhoa)}`, prop: 'videoinfo|categories', clshow: '!hidden', cllimit: '500',
         viprop: 'url|size|mime|extmetadata|derivatives', viurlwidth: '320', viextmetadatafilter: 'LicenseShortName|License|Restrictions|Artist|Categories' })}`;
       headers = this.headerWiki();
     } else if (nguon === 'nasa') {
@@ -639,6 +639,8 @@ class QuanLyFootage {
     return s;
   }
 
+  /** Cụm "jerusalem old city" → ['jerusalem']: Wikimedia tìm theo tên nơi (kho nhỏ, tìm đủ cụm thường không ra gì). */
+  noiWiki(cum) { return N.noiChung(cum, (w) => TU_CHUNG.has(w) || TU_BO_QUA.has(w)); }
   /** User-Agent có tên app + trang liên hệ (quy định của Wikimedia). */
   headerWiki() { return { 'User-Agent': this.o.uaWiki || 'AIAutomationStudio (https://github.com/RollReus6868/AI-Automation-Studio)' }; }
 
@@ -676,7 +678,7 @@ class QuanLyFootage {
     if (tranh.some((w) => ['people', 'person', 'man', 'woman', 'human'].includes(w))) tranh.push(...TU_NGUOI.filter((w) => !tranh.includes(w)));
     const cua = ` ${x.tuKhoa.join(' ').toLowerCase()} `;
     // 1.10.0: Wikimedia / NASA là kho lưu trữ → bỏ thêm tin tức, phỏng vấn, sự kiện… (trừ chữ có trong từ khoá của cảnh).
-    const tranhKho = (n) => (n === 'wikimedia' ? N.TU_KHO : n === 'nasa' ? [...N.TU_KHO, ...N.TU_KHO_NASA] : []).filter((w) => !cua.includes(` ${w} `));
+    const tranhKho = (n) => (n === 'wikimedia' ? [...N.TU_KHO, ...N.TU_KHO_WIKI] : n === 'nasa' ? [...N.TU_KHO, ...N.TU_KHO_NASA] : []).filter((w) => !cua.includes(` ${w} `));
     if (this.caiDat.boHienDai) {
       for (const w of TU_HIEN_DAI) if (!cua.includes(` ${w} `) && !cua.includes(` ${w}s `)) tranh.push(w);
     }
@@ -689,7 +691,8 @@ class QuanLyFootage {
       const gom = new Map();   // id → { c, diem, cum, thu }
       for (const n of nhom) {
         // Khớp ngang nhau: NASA đứng trước ở cảnh vũ trụ, Wikimedia đứng trước khi cảnh cần phim tư liệu.
-        const uuTien = (n === 'nasa' && cd === 'vuTru') || (n === 'wikimedia' && cd === 'tuLieu') ? 1 : 0;
+        // Phim NASA không phải kiểu cảnh nền (bản tin, giải thích có người dẫn) thì đứng sau.
+        const uuTien = (c) => (n === 'nasa' ? (c.hopNen ? 1 : -1) : n === 'wikimedia' && cd === 'tuLieu' ? 1 : 0);
         // Trang 1 của mọi cụm; còn trống mà có clip khớp bị chặn vì đã dùng gần đây → xem thêm trang 2.
         for (let trang = 1; trang <= 2; trang++) {
           if (trang === 2 && (gom.size || ![...trungGan.keys()].some((id) => id.startsWith(`${n}-`)))) break;
@@ -708,9 +711,10 @@ class QuanLyFootage {
             const xep = xepUngVien(kq, { giay: x.giay, tranh: [...tranh, ...tranhKho(n)], rong: this.caiDat.rong, daDung: chan });
             xep.forEach((c, thu) => {
               const kh = doKhop(c, x.tuKhoa[k]);
+              if (!kh.dat && n === 'wikimedia') { const noi = this.noiWiki(x.tuKhoa[k]); kh.dat = noi.length > 0 && noi.every((t) => ` ${c.chu} `.includes(` ${t} `)); }
               if (!kh.dat) { lac++; return; }
               const cu = gom.get(c.id);
-              if (!cu) gom.set(c.id, { c, diem: kh.diem + uuTien, cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
+              if (!cu) gom.set(c.id, { c, diem: kh.diem + uuTien(c), cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
             });
             // Coverr gói Demo chỉ 50 lượt / giờ → có clip khớp ở cụm này thì thôi hỏi cụm sau.
             if (n === 'coverr' && [...gom.values()].some((v) => v.c.nguon === 'coverr')) break;

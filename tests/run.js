@@ -4884,6 +4884,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     assert.strictEqual(tang('auto', 'desert dunes', new Set(['pexels', 'coverr'])), 'pixabay > wikimedia', 'bỏ trang vừa hỏng');
     ql.datCaiDat({ dungWikimedia: false, dungNasa: false, coverrKey: '' });
     assert.strictEqual(tang('auto', 'earth from space'), 'pexels+pixabay', 'tắt / không khoá thì không hỏi');
+    assert.deepStrictEqual([ql.noiWiki('jerusalem old city walls'), ql.noiWiki('nile river'), ql.noiWiki('egypt kitchen bread'), ql.noiWiki('desert dunes')], [['jerusalem'], ['nile'], [], []], 'chỉ nới khi cụm là nơi + cảnh quan');
     fs.rmSync(tam, { recursive: true, force: true });
     assert.deepStrictEqual(F.docHang([['scene', 'nguon', 'tu_khoa'], ['1', 'NASA', 'a'], ['2', 'coverr', 'b'], ['3', 'mixkit', 'c']]).ds.map((x) => x.nguon), ['nasa', 'coverr', 'auto']);
   });
@@ -4917,7 +4918,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
       pexelsVid: (q) => (/earth/.test(q) ? [pexelsVid(11, { slug: 'earth-space' })] : /desert/.test(q) ? [pexelsVid(12, { slug: 'desert-dunes' })] : []),
       coverr: (q) => (/desert/.test(q) ? [coverrVid('d1')] : []),
       nasa: () => [nasaVid('tuan', 'This Week @NASA: Earth from Space'), nasaVid('Earth Views', 'Earth views from space')],
-      wiki: (q) => (/jerusalem/.test(q) ? [wikiVid(1, 'US Embassy Jerusalem old city ceremony'), wikiVid(2, 'Jerusalem old city wall')] : /olive/.test(q) ? [wikiVid(3, 'Olive tree in wind')] : []) });
+      wiki: (q) => (/jerusalem/.test(q) ? [wikiVid(1, 'US Embassy Jerusalem old city ceremony'), wikiVid(2, 'Damascus Gate Jerusalem'), wikiVid(4, 'President visits Jerusalem')] : /olive/.test(q) ? [wikiVid(3, 'Olive tree in wind')] : []) });
     try {
       ql.datCaiDat({ pexelsKey: 'k', coverrKey: ' COVERR-KHOA-77 ' });
       const x = moDs(ql, tam, ['1,auto,earth from space,7,', '2,auto,jerusalem old city,7,', '3,auto,olive tree,7,', '4,auto,desert dunes; sand dunes,7,']);

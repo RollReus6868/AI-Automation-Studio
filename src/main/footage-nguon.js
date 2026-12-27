@@ -31,6 +31,19 @@ function chuDe(tuKhoa) {
   if (cum.some((c) => [...DIA_DANH_THAT].some((t) => c.includes(` ${t} `)))) return 'diaDanh';
   return 'thuong';
 }
+/** Tên nơi thật có trong một cụm từ khoá: "jerusalem old city" → ['jerusalem']. */
+const noiTrong = (cum) => { const c = chuan(cum); return [...DIA_DANH_THAT].filter((t) => c.includes(` ${t} `)); };
+// Chữ tả cảnh quan chung đi kèm tên nơi: Wikimedia tìm theo nơi là đủ ("jerusalem old city" → clip Cổng Đa-mách vẫn hợp).
+const TU_CANH_QUAN = new Set(['city', 'wall', 'walls', 'gate', 'temple', 'ruins', 'ruin', 'street', 'streets', 'town', 'village', 'river', 'desert', 'mountain', 'mountains', 'hill', 'hills', 'valley', 'sea', 'lake',
+  'shore', 'coast', 'beach', 'landscape', 'view', 'skyline', 'market', 'church', 'churches', 'pyramid', 'pyramids', 'monument', 'boats', 'boat', 'water', 'land', 'field', 'fields', 'rocks', 'cliffs', 'sky', 'people']);
+/** Cụm chỉ gồm tên nơi + chữ tả cảnh quan / chữ chung → [tên nơi], còn có vật / việc cụ thể khác → [] (phải khớp như thường). */
+function noiChung(cum, laChung) {
+  const noi = noiTrong(cum);
+  if (!noi.length) return [];
+  let con = chuan(cum);
+  for (const n of noi) con = con.split(` ${n} `).join(' ');
+  return con.trim().split(/\s+/).filter(Boolean).every((w) => TU_CANH_QUAN.has(w) || laChung(w)) ? noi : [];
+}
 const TEN_CHU_DE = { vuTru: 'cảnh vũ trụ', tuLieu: 'phim tư liệu', diaDanh: 'địa danh thật', thuong: '' };
 
 // ── Clip kho lưu trữ (Wikimedia, NASA) hay là tin tức, bài giảng, sự kiện — không phải cảnh nền ──
@@ -38,9 +51,13 @@ const TU_KHO = ['news', 'interview', 'briefing', 'conference', 'press', 'podcast
   'ceremony', 'inauguration', 'president', 'trump', 'biden', 'obama', 'minister', 'embassy', 'election', 'politics', 'political', 'protest', 'protests', 'demonstration', 'riot',
   'war', 'military', 'army', 'soldier', 'marines', 'navy', 'troops', 'police', 'attack', 'bombing', 'airstrike', 'terror', 'terrorism', 'settler', 'demolition', 'occupation', 'conflict',
   'funeral', 'massacre', 'refugee', 'anthem', 'logo', 'wikipedia', 'wikimedia', 'wikimania', 'screencast', 'size comparison', 'trailer', 'advertisement', 'commercial', 'song', 'concert',
+  'visit', 'visits', 'secretary', 'ambassador', 'vice president', 'prime minister', 'white house', 'dignitaries', 'netanyahu', 'pence', 'rubio', 'official', 'parliament', 'congress', 'missile', 'holocaust', 'yad vashem',
+  'voice of america', 'voa', 'speeches', 'interviews', 'meeting', 'general', 'commander', 'army s', 'memorial', 'campaign', 'propaganda',
   'surgery', 'medical', 'microscope', 'microscopy', 'porn', 'nude', 'nudity', 'erotic', 'sex'];
+const TU_KHO_WIKI = ['cartoon', 'cartoons', 'animated', 'animation', 'animations', 'noveltoons', 'comedy', 'theatrical', 'short films', 'video game', 'gameplay', 'museum', 'exhibition', 'narrated', 'nasa', 'demonstration of',
+  'experiment', 'laboratory', 'zoo', 'dog', 'football', 'soccer', 'basketball', 'sport', 'sports', 'race', 'racing', 'drone racing', 'settlers', 'satellite pictures'];
 const TU_KHO_NASA = ['this week', 'what s up', 'science live', 'expert', 'we asked', 'ask', 'profile', 'profiles', 'tips', 'teaser', 'social', 'event', 'downlink', 'media', 'recap',
-  'overview', 'mission overview', 'year in review', 'highlights', 'update', 'report', 'live demo', 'video file', 'crew', 'crewmates', 'training', 'testing', 'equipment', 'administrator', 'benefits'];
+  'overview', 'mission overview', 'year in review', 'highlights', 'update', 'report', 'live demo', 'video file', 'crew', 'crewmates', 'goddard day', 'goddard goes', 'down to earth', 'anniversary', 'years', 'humanity', 'how', 'twitch', 'educational', 'students', 'student', 'team', 'engineer', 'scientist', 'scientists', 'training', 'testing', 'equipment', 'administrator', 'benefits'];
 
 // ── Coverr ─────────────────────────────────────────────────────────────────
 /** GET /videos?query=…&urls=true → clip. mp4_download = file MP4 có Content-Disposition (Coverr tự tính một lượt tải). */
@@ -67,7 +84,7 @@ function giayPhepTuDo(em) {
   if (/^public domain$|^pd\b|^pd-/i.test(ngan) || ma === 'pd') return 'Public domain';
   return '';
 }
-const DM_BAO_TRI = /^(cc-|cc0|pd\b|pd-|self-published|uploaded|files?\b|media\b|pages\b|taken with|videos? by|videos? uploaded|webm videos|ogg|all\b|license|licence|flickr|public domain|artworks|user\b|.*\b(uploads?|review needed|migration|missing|needing|wikidata|sdc|structured data|high-resolution|hd videos|youtube)\b)/i;
+const DM_BAO_TRI = /^(video display resolution|videos? of \d{4}|videos? taken|.* videos in \d{4}$|ogv videos|\d{4}-\d\d-\d\d|cc-|cc0|pd\b|pd-|self-published|uploaded|files?\b|media\b|pages\b|taken with|videos? by|videos? uploaded|webm videos|ogg|all\b|license|licence|flickr|public domain|artworks|user\b|.*\b(uploads?|review needed|migration|missing|needing|wikidata|sdc|structured data|high-resolution|hd videos|youtube)\b)/i;
 function chuanWikimedia(json, rong, chonTep) {
   const trang = ((json && json.query && json.query.pages) || []);
   const ds = (Array.isArray(trang) ? trang : Object.values(trang)).slice().sort((a, b) => (a.index || 0) - (b.index || 0));
@@ -84,7 +101,8 @@ function chuanWikimedia(json, rong, chonTep) {
     const tep = chonTep(teps, rong);
     if (!tep) return null;
     const ten = String(p.title || '').replace(/^File:/, '').replace(/\.\w{3,4}$/, '');
-    const dm = String((em.Categories || {}).value || '').split('|').filter((c) => c && !DM_BAO_TRI.test(c.trim()));
+    // Danh mục hiển thị của trang file (clshow=!hidden); không có thì lấy danh sách gộp trong extmetadata. Bỏ danh mục bảo trì.
+    const dm = (p.categories ? p.categories.map((c) => String(c.title || '').replace(/^[^:]+:/, '')) : String((em.Categories || {}).value || '').split('|')).filter((c) => c && !DM_BAO_TRI.test(c.trim()));
     return {
       id: `wikimedia-${p.pageid}`, nguon: 'wikimedia', w, h, giay, trang: v.descriptionurl || `https://commons.wikimedia.org/?curid=${p.pageid}`,
       tacGia: boThe((em.Artist || {}).value).slice(0, 80), tacGiaUrl: '', anh: v.thumburl || '', tieuDe: ten,
@@ -95,6 +113,8 @@ function chuanWikimedia(json, rong, chonTep) {
 
 // ── NASA ───────────────────────────────────────────────────────────────────
 const NASA_TOI_DA_GIAY = 900;
+/** Tiêu đề kiểu cảnh nền (góc nhìn, bay qua, mô phỏng…) — phim NASA khác thường là bản tin / giải thích có người dẫn. */
+const RE_NASA_NEN = / (views?|flyover|flyby|fly over|time lapse|timelapse|animation|b roll|broll|zoom|seen from|captures|visualization|simulation|rotating|rotation|spin|spinning|loop|flares?|eruption|expanding|orbiting|sunrise|sunset) /;
 /** /search không cho biết độ dài / cỡ → giay 0; lúc tải mới hỏi /metadata + /asset (tepNasa). */
 function chuanNasa(json) {
   return ((json && json.collection && json.collection.items) || []).map((it) => {
@@ -105,7 +125,7 @@ function chuanNasa(json) {
     const anh = (it.links || []).find((l) => l.rel === 'preview') || (it.links || []).find((l) => l.render === 'image') || {};
     return {
       id: `nasa-${d.nasa_id}`, nguon: 'nasa', nasaId: d.nasa_id, w: 1920, h: 1080, giay: 0, trang: `https://images.nasa.gov/details/${encodeURIComponent(d.nasa_id)}`,
-      tacGia: `NASA${d.center ? ` (${d.center})` : ''}`, tacGiaUrl: '', anh: String(anh.href || '').replace(/^http:/, 'https:'), tieuDe: d.title || '',
+      tacGia: `NASA${d.center ? ` (${d.center})` : ''}`, tacGiaUrl: '', anh: String(anh.href || '').replace(/^http:/, 'https:'), tieuDe: d.title || '', hopNen: RE_NASA_NEN.test(chuan(d.title)),
       chu: chuan(`${d.title || ''} ${(d.keywords || []).join(' ')}`).trim(), giayPhep: 'NASA (không bản quyền)', canCat: true, tep: { url: '', w: 1920, h: 1080 }
     };
   }).filter(Boolean);
@@ -145,4 +165,4 @@ function chuGhiCong(clips) {
   return dong.join('\n');
 }
 
-module.exports = { chuDe, TEN_CHU_DE, TU_KHO, TU_KHO_NASA, chuanCoverr, chuanWikimedia, giayPhepTuDo, chuanNasa, tepNasa, docGiay, chuGhiCong, NASA_TOI_DA_GIAY, WIKI_TOI_DA_GIAY };
+module.exports = { chuDe, noiChung, TEN_CHU_DE, TU_KHO, TU_KHO_WIKI, TU_KHO_NASA, chuanCoverr, chuanWikimedia, giayPhepTuDo, chuanNasa, tepNasa, docGiay, chuGhiCong, NASA_TOI_DA_GIAY, WIKI_TOI_DA_GIAY };
