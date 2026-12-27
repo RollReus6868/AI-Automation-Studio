@@ -200,7 +200,54 @@ module.exports = function e2eNhac({ win, app, LENH, dieuPhoi, taiKhoan }) {
         `mỗi file là bài trong chat của đúng phiên đã gửi, không phải bài cũ trong Library (${b7.map((b) => b && b.id).join(', ')})`);
       kiem(giay7 < 60, `tải ngay khi Flow Music xong — 3 bài trong ${giay7} s (trước đây chờ tới hết hạn 600 s)`);
       kiem(!LENH.trangThai().nhatKy.slice(nk).some((d) => /chỉ trả lời bằng chữ|Quá \d+ giây/.test(d.chu)), 'không nhắn thừa "tạo bài luôn", không quá giờ');
-      await cauHinh({ veCu: 0, moi: 0 });
+
+      // 4d) 1.9.2 — thẻ A/B "Which do you prefer?" (trang thật 27/12/2026): hàng bài trong thẻ không có More options → tải bài dài hơn từ cột
+      //     Library, KHÔNG bỏ phiếu thay người dùng; Library không có bài → No preference → Skip rồi tải.
+      ghi('-- 4d. Thẻ "Which do you prefer?" (2 bài A/B)');
+      const chayMot = async (prompt, ten) => {
+        const g = await fmGhi(), nk0 = LENH.trangThai().nhatKy.length;
+        LENH.them({ duAn: 'mac-dinh', loai: 'nhac', prompts: [prompt], chay: true });
+        const v = viec().filter((j) => j.prompt === prompt);
+        await cho(xongHet(v), 150000, ten);
+        inViec(v); dongNhatKy(nk0);
+        const g2 = await fmGhi();
+        return { j: v[0], b: v[0] && fs.existsSync(v[0].files[0] || '') ? docBai(v[0].files[0]) : null, gui: g2.gui.slice(g.gui.length), tai: g2.tai.slice(g.tai.length),
+          phieu: g2.phieu.slice(g.phieu.length), tuChoi: g2.tuChoi.slice(g.tuChoi.length), nk: LENH.trangThai().nhatKy.slice(nk0).map((d) => d.chu) };
+      };
+      await cauHinh({ ab: 1 });
+      let x = await chayMot('kèn horn cung điện A/B', 'bài thẻ A/B xong');
+      const dai2 = (b) => b && (b.giay === 178 || b.giay === 200);
+      kiem(x.j && x.j.trangThai === 'xong' && dai2(x.b) && x.b.id.startsWith(`${x.gui[0].phien}-`), `tải được bài DÀI HƠN của thẻ A/B (${JSON.stringify(x.b)})`);
+      kiem(x.gui.length === 1 && x.tai.length === 1 && !x.phieu.length, `gửi 1 lần, tải 1 lần từ Library, không bỏ phiếu thay người dùng (phiếu: ${x.phieu.length})`);
+      kiem(x.nk.some((c) => /tạo xong 2 bài — chọn .*bài dài hơn/.test(c)) && !x.nk.some((c) => /khong-thay-nut-more-options/.test(c)), 'chờ đủ 2 bài rồi mới chọn, không còn lỗi "khong-thay-nut-more-options"');
+      await cauHinh({ ab: 1, khongThuVien: 1 });
+      x = await chayMot('oud sa mạc A/B', 'bài thẻ A/B không có Library xong');
+      kiem(x.j && x.j.trangThai === 'xong' && dai2(x.b) && x.gui.length === 1, `Library không có bài → vẫn tải được bài dài hơn (${JSON.stringify(x.b)})`);
+      kiem(x.phieu.join() === 'Skip', `bỏ qua thẻ bằng "Skip", không chấm bài nào (${x.phieu.join()})`);
+      await cauHinh({ khongThuVien: 0 });
+
+      // 4e) 1.9.2 — máy chủ từ chối tin nhắn (chữ quay về ô chat) → gửi lại; máy chủ nhận chậm → chờ, không gửi trùng.
+      ghi('-- 4e. Gửi: bị trả chữ về ô chat / máy chủ nhận chậm');
+      await cauHinh({ traChu: 1 });
+      x = await chayMot('trống taiko bình minh', 'bài bị trả chữ xong');
+      kiem(x.j && x.j.trangThai === 'xong' && x.b && x.tuChoi.length === 1 && x.gui.length === 1, `bị từ chối 1 lần → gửi lại, có bài (từ chối ${x.tuChoi.length}, nhận ${x.gui.length})`);
+      kiem(x.nk.some((c) => /trả prompt về ô chat, chưa gửi được \("Something went wrong\. Try again\."\) — gửi lại \(lần 2\/3\)/.test(c)), 'nhật ký ghi câu báo của trang + gửi lại');
+      await cauHinh({ guiCham: 9000 });   // NHAC_CHO_PHIEN_MS = 4000 trong bài kiểm
+      x = await chayMot('sáo ney đêm trăng', 'bài máy chủ nhận chậm xong');
+      kiem(x.j && x.j.trangThai === 'xong' && x.b && x.gui.length === 1, `máy chủ nhận chậm → chờ, chỉ gửi MỘT lần (${x.gui.length})`);
+      kiem(x.nk.some((c) => /nhận tin nhắn chậm .* chờ thêm, không gửi lại/.test(c)), 'nhật ký báo máy chủ nhận chậm');
+      await cauHinh({ guiCham: 0 });
+
+      // 4f) 1.9.2 — hết credit: ô chat bị khoá → báo đúng "hết lượt", tài khoản nghỉ, không phải lỗi "không điền được prompt".
+      ghi('-- 4f. Hết credit: ô chat bị khoá');
+      await cauHinh({ hetCredit: [], khoaChat: ['flow-1'] });
+      kiem(await LENH.kiemTaiKhoan({ id: 'nhac-flow-1' }) === 'da-dang-nhap', 'bỏ mốc hết lượt của Flow 1 (chạy trước, ô chat đang khoá)');
+      x = await chayMot('cello lặng trong đền', 'bài mục 4f xong');
+      kiem(luu('nhac-flow-1').hetLuotDen > Date.now() + 5 * 3600e3 && /You're out of credits\. Upgrade to continue using Flow Music\./.test(luu('nhac-flow-1').lyDoHetLuot || ''),
+        `"Flow 1" được đánh dấu hết lượt: ${luu('nhac-flow-1').lyDoHetLuot}`);
+      kiem(x.j && x.j.trangThai === 'xong' && x.j.taiKhoan === m2 && x.gui.length === 1 && x.gui[0].tk === f2.id, 'bài tạo ở tài khoản còn credit, không gửi gì ở tài khoản hết credit');
+      kiem(!x.nk.some((c) => /khong-dien-duoc-prompt|o-chat-bi-khoa/.test(c)), 'không báo nhầm "không điền được prompt"');
+      await cauHinh({ khoaChat: [], veCu: 0, moi: 0 });
 
       // 5) Kiểm tra "Flow 1" (Flow Music) = bỏ mốc hết lượt.
       ghi('-- 5. Kiểm tra bỏ mốc hết lượt');

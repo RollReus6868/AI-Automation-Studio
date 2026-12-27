@@ -1352,7 +1352,9 @@ class DieuPhoi {
       return 0;
     }
     for (const j of ds) {
-      if (j.trangThai === 'loi') Object.assign(j, { thread: '', nhacPhien: null, taiKhoan: '', loi: '', thu: 0, tkLoi: [], vongTk: 0, vongLai: 0, batDauLuc: 0, xongLuc: 0 });
+      // 1.9.2: bài nhạc đã tạo xong, chỉ hỏng khâu tải (nhacPhien.chon) → chạy lại ở đúng tài khoản đó để tải, không tạo bài mới (tốn credit).
+      const daCoBai = j.trangThai === 'loi' && j.nhacPhien && j.nhacPhien.chon ? j.nhacPhien : null;
+      if (j.trangThai === 'loi') Object.assign(j, { thread: '', nhacPhien: daCoBai, ...(daCoBai ? { tkMuon: daCoBai.tk } : {}), taiKhoan: '', loi: '', thu: 0, tkLoi: [], vongTk: 0, vongLai: 0, batDauLuc: 0, xongLuc: 0 });
       Object.assign(j, { trangThai: 'cho', buoc: '' });
     }
     this._chayRieng(ds);

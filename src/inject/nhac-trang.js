@@ -27,9 +27,20 @@
 //     [aria-label^="Open details for"] nhưng KHÔNG nằm trong [data-quote-role]. Bài đang tạo: [data-generating-row]
 //     (có %), hàng chưa xong aria-busy="true". Producer đang trả lời: button "Stop generating". Ô trống thì KHÔNG
 //     có nút "Send message" (chỉ "Add audio or image", "Voice mode") — đừng coi đó là đang bận. Mỗi lần gửi ra 1 bài.
+//   - 1.9.2 (tệp chẩn đoán 19–27/12/2026 + mã trang + soi trang thật 27/12/2026):
+//     · Thỉnh thoảng một lần gửi ra 2 bài trong thẻ [role=group][data-song-list-card] "Which do you prefer?" — hàng bài
+//       trong thẻ KHÔNG có "More options" cho tới khi bỏ phiếu: button "Choose the first take" / "Choose the second take"
+//       (bấm → hộp "Delete the other song?" Keep both / Delete), "No preference" → menu Both are good / Both are bad / Skip.
+//       Đang tạo dở bài thứ hai thì các nút này disabled. Cột Library có hàng của CẢ HAI bài kèm "More options" (đủ
+//       Download ▸ MP3) dù chưa bỏ phiếu → tải từ đó, không bỏ phiếu thay người dùng.
+//     · Hết credit: ô chat bị khoá (textarea disabled) + dòng "You're out of credits. Upgrade to continue using Flow Music."
+//       ngay trên ô chat ([data-chat-prompt-pad]).
+//     · Gửi xong, chưa có địa chỉ phiên: tin nhắn có data-turn-key="draft:…" + [data-typing-bubble] cho tới khi máy chủ nhận.
+//       Máy chủ từ chối → trang TRẢ CHỮ VỀ ô chat và bỏ tin nhắn (failSend → "promptBox") → phải bấm Gửi lại.
+//     · Tài khoản mới: /session?side=1 có thể bị đưa sang main chat muộn (lời chào "I'm your personal music producer").
 // ============================================================================
 (function () {
-  if (window.__fmusic && window.__fmusic.phienBan === 1) return;
+  if (window.__fmusic && window.__fmusic.phienBan === 2) return;
 
   const $$ = (s, g) => Array.from((g || document).querySelectorAll(s));
   const nhinThay = (e) => !!(e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none');
@@ -41,6 +52,12 @@
     nutGui: 'button[aria-label="Send message"]',
     the: '[role="button"][aria-label^="Open details for"]',
     tinNhan: '[data-quote-role], [data-producer-turn]',
+    theChon: '[data-song-list-card]',
+    nutChon: /^choose the (first|second) take$/i,
+    khongChon: /^no preference$/i,
+    boQua: /^skip$/i,
+    vungSoan: '[data-chat-prompt-pad], [data-phone-chat-composer]',
+    dangGui: '[data-turn-key^="draft:"], [data-typing-bubble]',
     ngoaiChat: '[data-library-panel], [data-side-panel], [data-player-slot]',
     nutThem: 'button[aria-label^="More options for"]',
     caiDatTk: 'button[aria-label="Settings menu"]',
@@ -109,12 +126,44 @@
     }
     return ra;
   }
+  /** Thẻ "Which do you prefer?" (2 bài A/B) đang chờ bỏ phiếu trong chat: {el, nut: [nút Choose…], san} hoặc null. */
+  function theChon() {
+    for (const el of $$(NHAN.theChon)) {
+      if (el.closest(NHAN.ngoaiChat)) continue;
+      const nut = $$('button', el).filter((b) => NHAN.nutChon.test(String(b.getAttribute('aria-label') || '').trim()));
+      if (nut.length) return { el, nut, san: nut.some((b) => !b.disabled) };
+    }
+    return null;
+  }
+  /**
+   * Nút "More options" của ĐÚNG bài id, ở bất cứ đâu trên trang: hàng trong chat → hàng ở cột Library → trang riêng của bài.
+   * Bài A/B chưa bỏ phiếu thì hàng trong chat không có nút này, chỉ Library có.
+   */
+  function nutThemCua(id) {
+    const cua = (el) => $$('a[href*="/song/"]', el).some((a) => (String(a.getAttribute('href') || '').match(/\/song\/([^/?#]+)/) || [])[1] === id);
+    const hang = $$(`[data-clip-row], ${NHAN.the}`).filter(cua);
+    for (const el of hang.filter((e) => !e.closest(NHAN.ngoaiChat)).concat(hang.filter((e) => e.closest(NHAN.ngoaiChat)))) {
+      const nut = el.querySelector(NHAN.nutThem);
+      if (nut) return { el, nut };
+    }
+    if ((location.pathname.match(/\/song\/([^/?#]+)/) || [])[1] === id) {
+      const nut = $$('button[aria-label^="More options"]').find((b) => nhinThay(b) && !b.closest(`${NHAN.ngoaiChat}, [data-clip-row]`));
+      if (nut) return { el: nut, nut };
+    }
+    return null;
+  }
+  const coBai = (id) => $$('a[href*="/song/"]').some((a) => String(a.getAttribute('href') || '').includes(`/song/${id}`));
+  const mucMenu = () => $$('[role="menuitem"]').filter(nhinThay);
+
   /** Các hàng đang tạo: [{ten, pt}] ("Generating <tên>..." + "27%"; giao diện mới: [data-generating-row] / hàng aria-busy trong chat). */
   function dsDangTao() {
     const moi = $$('[data-generating-row], [data-clip-row][aria-busy="true"]').filter((e) => !e.closest(NHAN.ngoaiChat)).map((e) => {
       const pt = (chu(e).match(/(\d{1,3})\s*%/) || [])[1];
       return { ten: chu(e).replace(/\d{1,3}\s*%/, '').slice(0, 60), pt: pt ? Number(pt) : null };
     });
+    // Bài thứ hai của thẻ A/B còn đang tạo (nút Choose chưa bấm được) → chưa xong.
+    const c = theChon();
+    if (c && !c.san && !moi.length && !/\bsaving\b/i.test(chu(c.el))) moi.push({ ten: 'bài thứ hai', pt: null });
     return moi.concat($$('[role="status"]').filter((e) => NHAN.dangTao.test(chu(e))).map((e) => {
       const hang = e.parentElement && e.parentElement.parentElement;
       const pt = hang ? (chu(hang).match(/(\d{1,3})\s*%/) || [])[1] : '';
@@ -124,11 +173,14 @@
   /** Chữ thông báo nổi (toast) đang hiện. */
   function thongBao() {
     return $$('[data-sonner-toast], [role="alert"], li[role="status"], [data-radix-toast-announce-exclude]')
-      .filter(nhinThay).map(chu).filter(Boolean).join(' · ').slice(0, 400);
+      .filter((e) => nhinThay(e) && e.id !== '__next-route-announcer__').map(chu).filter(Boolean).join(' · ').slice(0, 400);   // announcer = tên trang cho trình đọc màn hình
   }
 
+  /** Ô chat bị khoá (hết credit): câu của trang ngay trên ô chat. */
+  function vungSoan() { const o = oChat(); return chu(o && o.closest(NHAN.vungSoan)); }
+
   window.__fmusic = {
-    phienBan: 1,
+    phienBan: 2,
 
     trangThai() {
       const o = oChat();
@@ -137,7 +189,13 @@
       return {
         coO: !!o, daDangNhap,
         canDangNhap: !daDangNhap && (coNutDangNhap || /accounts\.google\.com|\/login|\/sign-?in/i.test(location.href)),
-        phien: (location.pathname.match(/\/session\/([^/?#]+)/) || [])[1] || ''
+        phien: (location.pathname.match(/\/session\/([^/?#]+)/) || [])[1] || '',
+        // 1.9.2: ô chat bị khoá + câu "out of credits"; chữ còn trong ô (= chưa gửi / bị trả về); tin nhắn đang chờ máy chủ nhận.
+        oKhoa: !!(o && o.disabled),
+        hetLuot: o && o.disabled ? window.__fmusic.cauHetLuot(vungSoan()) : '',
+        oChu: !!(o && String(o.value || '').trim()),
+        dangGui: !!document.querySelector(NHAN.dangGui),
+        thongBao: thongBao()
       };
     },
 
@@ -145,6 +203,11 @@
     async gui(prompt) {
       const o = oChat();
       if (!o) return { ok: false, loi: 'khong-thay-o-chat' };
+      for (let i = 0; i < 40 && o.disabled; i++) {
+        if (window.__fmusic.cauHetLuot(vungSoan())) break;
+        await ngu(150);
+      }
+      if (o.disabled) return { ok: false, loi: `o-chat-bi-khoa: ${vungSoan().slice(0, 160)}`, hetLuot: window.__fmusic.cauHetLuot(vungSoan()) };
       dien(o, String(prompt));
       let nut = null;
       for (let i = 0; i < 40; i++) {
@@ -208,12 +271,20 @@
 
     /** Bấm More options của bài → Download ▸ → MP3. Tiến trình chính bắt file bằng will-download. */
     async taiMp3(id) {
-      const t = dsThe().find((x) => x.id === id);
-      if (!t) return { ok: false, loi: 'khong-thay-bai' };
-      const nut = t.el.querySelector(NHAN.nutThem);
-      if (!nut) return { ok: false, loi: 'khong-thay-nut-more-options' };
+      // Library nạp trễ sau khi bài xong → chờ; cột Library đang gập → mở ra; vẫn không có thì mới bỏ qua thẻ A/B.
+      let t = nutThemCua(id);
+      for (let i = 0; i < 40 && !t; i++) {
+        if (i === 12) window.__fmusic.moThuVien();
+        await ngu(250);
+        t = nutThemCua(id);
+      }
+      if (!t && theChon()) {
+        await window.__fmusic.boQuaChon();
+        for (let i = 0; i < 60 && !t; i++) { await ngu(250); t = nutThemCua(id); }
+      }
+      if (!t) return { ok: false, loi: coBai(id) ? 'khong-thay-nut-more-options' : 'khong-thay-bai' };
+      const nut = t.nut;
       t.el.scrollIntoView({ block: 'center' });
-      const mucMenu = () => $$('[role="menuitem"]').filter(nhinThay);
       let dl = null;
       for (let lan = 0; lan < 3 && !dl; lan++) {
         bam(nut);
@@ -230,6 +301,30 @@
       if (!mp3) return { ok: false, loi: 'menu-download-khong-co-mp3', menu: mucMenu().map(chu).slice(0, 20) };
       mp3.click();
       return { ok: true };
+    },
+
+    /** Cột Library đang gập → bấm nút "Library" ở đầu chat để mở (hàng bài ở đó có More options). */
+    moThuVien() {
+      const nut = $$('[data-header-btn]').find((b) => nhinThay(b) && b.getAttribute('aria-pressed') === 'false' && /^(library|thư viện)$/i.test(chu(b) || String(b.getAttribute('aria-label') || '')));
+      if (nut) bam(nut);
+      return !!nut;
+    },
+
+    /** Thẻ "Which do you prefer?" → No preference → Skip (giữ cả hai bài, không chấm bài nào) → hàng bài có lại More options. */
+    async boQuaChon() {
+      const c = theChon();
+      if (!c) return { ok: true, khongCo: true };
+      const mo = $$('button', c.el).find((b) => NHAN.khongChon.test(chu(b)));
+      if (!mo) return { ok: false, loi: 'khong-thay-nut-no-preference' };
+      let bo = null;
+      for (let lan = 0; lan < 3 && !bo; lan++) {
+        bam(mo);
+        for (let i = 0; i < 10 && !bo; i++) { await ngu(150); bo = mucMenu().find((m) => NHAN.boQua.test(chu(m))); }
+      }
+      if (!bo) return { ok: false, loi: 'menu-khong-co-skip', menu: mucMenu().map(chu).slice(0, 10) };
+      bo.click();
+      for (let i = 0; i < 60; i++) { await ngu(250); if (!theChon()) return { ok: true }; }
+      return { ok: false, loi: 'bo-qua-khong-an' };
     },
 
     /** Trang vẫn ở main chat / phiên cũ → bấm "New side chat" (mục menu Side chats), không có thì "New session". */

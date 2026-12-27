@@ -2608,6 +2608,42 @@ test('1.8.7 Flow Music giao diện mới: chỉ bài trong chat (không Library)
   const mj = docNguon('main.js');
   assert.ok(/luuChanDoan: \(ten, html\) => ghiChanDoan\('chan-doan-nhac', ten, html\)/.test(mj) && /'chan-doan-drive', 'chan-doan-nhac'\]/.test(mj));
 });
+test('1.9.2 Flow Music: gửi — bị trả chữ về ô chat thì gửi lại; máy chủ nhận chậm thì chờ, không gửi trùng; ô khoá vì hết credit = hết lượt; trang nhảy sang main chat trước khi gửi thì mở lại phiên trống', () => {
+  // Chạy trong tiến trình con: các ca này đổi Date.now, không được đụng bài bất đồng bộ khác đang chạy.
+  const { execFileSync } = require('child_process');
+  const ma = __filename.replace(/run\.js$/, 'nhac-gui-con.js');
+  const kq = JSON.parse(execFileSync(process.execPath, [ma], { encoding: 'utf8' }));
+  const { traChu, traChuMai, cham, chamMai, khoa, khoaTruoc, nhay, thuong } = kq;
+  assert.ok(thuong.ok && thuong.gui === 1, JSON.stringify(thuong));
+  assert.ok(traChu.ok && traChu.gui === 2 && /trả prompt về ô chat, chưa gửi được \("Something went wrong"\) — gửi lại \(lần 2\/3\)/.test(traChu.nk), JSON.stringify(traChu));
+  assert.ok(!traChuMai.ok && traChuMai.gui === 3 && /không nhận prompt \(đã gửi 3 lần\) \("Something went wrong"\)/.test(traChuMai.loi) && !traChuMai.hetLuot, JSON.stringify(traChuMai));
+  assert.ok(cham.ok && cham.gui === 1 && cham.giay > 60 && /nhận tin nhắn chậm/.test(cham.nk), JSON.stringify(cham));
+  assert.ok(!chamMai.ok && chamMai.gui === 1 && chamMai.giay >= 180 && chamMai.giay < 260 && /không mở phiên mới/.test(chamMai.loi), JSON.stringify(chamMai));
+  assert.ok(!khoa.ok && khoa.hetLuot && khoa.loi === 'Flow Music hết lượt: "You\'re out of credits."', JSON.stringify(khoa));
+  assert.ok(!khoaTruoc.ok && khoaTruoc.hetLuot && khoaTruoc.gui === 0, 'ô khoá ngay khi mở trang → không gửi: ' + JSON.stringify(khoaTruoc));
+  assert.ok(nhay.ok && nhay.gui === 1 && nhay.moMoi === 2, 'trang nhảy sang main chat lúc chờ tới lượt → mở lại side chat rồi mới gửi: ' + JSON.stringify(nhay));
+});
+testAsync('1.9.2 Flow Music: không thấy nút tải → lần cuối mở trang riêng của bài; hết giờ mà đã có bài xong thì lấy bài đó', async () => {
+  const nk = [], { tp, goi } = nhacGia();
+  const goi2 = async (bt) => { if (/taiMp3\(/.test(bt) && !/\/song\//.test(tp.moTrang[tp.moTrang.length - 1] || '')) { tp.taiMp3.push('x'); return { ok: false, loi: 'khong-thay-nut-more-options' }; } return goi(bt); };
+  const j = { so: 9, prompt: 'oud' };
+  const r = await luongNhacGia(tp, goi2, nk)._chay(j, ctxNhac(j), 0);
+  assert.ok(r.ok && tp.moTrang[tp.moTrang.length - 1] === 'https://www.flowmusic.app/song/bai-b' && tp.gui.length === 1, JSON.stringify(r) + tp.moTrang.join());
+  // Bài đầu xong, bài thứ hai "đang tạo" mãi → hết hạn thì lấy bài đầu.
+  const { tp: t2, goi: g2 } = nhacGia();
+  const goi3 = async (bt) => (/tinhTrang\(/.test(bt) && t2.gui.length ? { phien: 'ph1', the: [{ id: 'bai-a', ten: 'A', giay: 64 }], dangTao: [{ ten: 'bài thứ hai', pt: null }], ban: false, dangNghi: false, chuTrang: '', thongBao: '' } : g2(bt));
+  const j2 = { so: 10, prompt: 'cello' }, l2 = luongNhacGia(t2, goi3, nk);
+  l2.ngu = async () => { await new Promise((x) => setTimeout(x, 5)); return true; };
+  const r2 = await l2._chay(j2, { ...ctxNhac(j2), choToiDaGiay: 0.2 }, 0);
+  assert.ok(r2.ok && r2.clip === 'bai-a' && nk.some((x) => /vẫn báo đang tạo — lấy 1 bài đã xong/.test(x)), JSON.stringify(r2) + nk.join('\n'));
+});
+test('1.9.2 trang Flow Music: thẻ A/B tải từ Library, không bấm Choose / Delete; bỏ qua bằng Skip; thông báo bỏ tên trang', () => {
+  const m = docNguon('src/inject/nhac-trang.js');
+  assert.ok(/boQua: \/\^skip\$\/i/.test(m) && /khongChon: \/\^no preference\$\/i/.test(m) && /theChon: '\[data-song-list-card\]'/.test(m));
+  assert.ok(!/bam\(c\.nut|delete\$/i.test(m), 'không bao giờ bấm Choose / Delete');
+  assert.ok(/e\.id !== '__next-route-announcer__'\)\.map\(chu\)\.filter\(Boolean\)\.join/.test(m), 'thongBao trả chuỗi');
+  assert.ok(/phienBan: 2,/.test(m) && /window\.__fmusic\.phienBan === 2\) return/.test(m) && /phienBan === 2\)'/.test(docNguon('src/main/luong-nhac.js')), 'số bản trình trợ giúp khớp nhau');
+});
 test('1.8.5 điều phối: luồng Flow Music biết các bài đã lưu cho việc khác (baiDaLay)', () => {
   const s = docNguon('src/main/dieu-phoi.js');
   assert.ok(/baiDaLay: \(\) => this\.viec\.filter\(\(v\) => v !== j && v\.nhacPhien && v\.nhacPhien\.chon && v\.nhacPhien\.chon\.id\)\.map\(\(v\) => v\.nhacPhien\.chon\.id\)/.test(s));
@@ -2633,6 +2669,23 @@ testAsync('Flow Music: Producer báo hết credit → {hetLuot} (điều phối 
   const r = await luongNhacGia(tp, goi, [])._chay(j, ctxNhac(j), 0);
   assert.ok(!r.ok && r.hetLuot && /Flow Music hết lượt: ".*out of credits/.test(r.loi), JSON.stringify(r));
   assert.strictEqual(tp.gui.length, 1);
+});
+testAsync('1.9.2 Flow Music: ▶ ở việc Lỗi mà bài đã tạo xong (chỉ hỏng khâu tải) → chạy đúng tài khoản cũ, giữ phiên; chưa có bài → tạo mới', async () => {
+  const daChay = [], { dp, tk } = dungDieuPhoi({ taoLuong: luongGiaNhac(daChay) });
+  tk.them('Flow 2', 'flow');
+  dp.datCaiDat({ nghiNhac: 0 });
+  const nhac = tk.ds.filter((a) => a.nen === 'fmusic').map((a) => a.id);
+  assert.ok(nhac.length >= 2, nhac.join());
+  dp.them({ loai: 'nhac', prompts: ['a', 'b'] });
+  const [j1, j2] = dp.viec.filter((v) => v.loai === 'nhac');
+  const phien = { tk: nhac[1], url: 'https://www.flowmusic.app/session/s1', chon: { id: 'bai-1', ten: 'X' } };
+  Object.assign(j1, { trangThai: 'loi', nhacPhien: phien, loi: 'khong-thay-nut-more-options' });
+  Object.assign(j2, { trangThai: 'loi', nhacPhien: { tk: nhac[1], url: 'https://www.flowmusic.app/session/s2' } });
+  dp.chayViec([j1.id]);
+  assert.deepStrictEqual([daChay[0] && daChay[0][1], j1.nhacPhien], [nhac[1], phien], JSON.stringify(daChay));
+  await new Promise((r) => setTimeout(r, 60));
+  dp.chayViec([j2.id]);
+  assert.deepStrictEqual([daChay[1] && daChay[1][1], j2.nhacPhien], [nhac[0], null], 'chưa có bài xong → tài khoản đầu, phiên mới: ' + JSON.stringify(daChay));
 });
 test('Flow Music: Tạo lại / Đổi tài khoản bỏ phiên đã nhớ (nhacPhien)', () => {
   const dp = docNguon('src/main/dieu-phoi.js');
