@@ -4350,25 +4350,38 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
 
   /** Bộ tải với mạng giả: ghi lại URL đã gọi; trả 429 cho Pexels khi pexels429 = true. */
   function dungFootage(o = {}) {
-    const goi = [], tai = [];
-    const store = { data: {}, set(x) { Object.assign(this.data, x); } };
+    const goi = [], tai = [], cat = [];
+    // 1.10.0: bài kiểm cũ chỉ xét Pexels / Pixabay → tắt Wikimedia + NASA trừ khi bài đó khai kho.
+    const store = { data: { footage: { dungWikimedia: !!o.wiki, dungNasa: !!o.nasa } }, set(x) { Object.assign(this.data, x); } };
     const tam = fs.mkdtempSync(path.join(os.tmpdir(), 'footage-'));
     const kq = (status, json, hdr = {}) => ({ status, ok: status < 300, json: async () => json, headers: { get: (k) => (hdr[k.toLowerCase()] != null ? String(hdr[k.toLowerCase()]) : null) } });
-    const m = { pexels429: false, pexelsVid: o.pexelsVid, pixabayVid: o.pixabayVid };
+    const m = { pexels429: false, pexelsVid: o.pexelsVid, pixabayVid: o.pixabayVid, hongTai: () => false, hongApi: {}, meta: {} };
     const ql = new F.QuanLyFootage({
       store, thuMucGoc: tam, ngu: async () => {},
       fetch: async (url, opt) => {
-        goi.push({ url, auth: (opt && opt.headers && opt.headers.Authorization) || '' });
+        goi.push({ url, auth: (opt && opt.headers && opt.headers.Authorization) || '', hd: (opt && opt.headers) || {} });
         const q = new URL(url).searchParams;
+        const kho = /coverr/.test(url) ? 'coverr' : /wikimedia/.test(url) ? 'wiki' : /nasa/.test(url) ? 'nasa' : '';
+        if (kho && m.hongApi[kho]) return kq(m.hongApi[kho], {});
+        if (kho === 'coverr') return kq(200, { page: 0, hits: (o.coverr || (() => []))(q.get('query')) });
+        if (kho === 'wiki') return kq(200, { query: { pages: (o.wiki || (() => []))(q.get('gsrsearch')) } });
+        if (kho === 'nasa') {
+          const id = decodeURIComponent(url.split('/').pop());
+          if (/\/asset\//.test(url)) return kq(200, { collection: { items: ['orig', 'large', 'medium', 'small'].map((k) => ({ href: `http://images-assets.nasa.gov/video/${id}/${id}~${k}.mp4` })) } });
+          if (/\/metadata\//.test(url)) return kq(200, { location: `http://images-assets.nasa.gov/video/${id}` });
+          if (/images-assets/.test(url)) return kq(200, m.meta[id] || { 'QuickTime:Duration': '0:01:10', 'QuickTime:ImageWidth': 1920, 'QuickTime:ImageHeight': 1080 });
+          return kq(200, { collection: { items: o.nasa(q.get('q')) } });
+        }
         if (url.includes('/v1/videos/search')) {
           if (m.pexels429) return kq(429, {}, { 'x-ratelimit-reset': Math.floor(Date.now() / 1000) + 1800 });
           return kq(200, { videos: (m.pexelsVid || (() => []))(q.get('query'), +q.get('page') || 1) }, { 'x-ratelimit-remaining': 150 });
         }
         return kq(200, { hits: (m.pixabayVid || (() => []))(q.get('q'), +q.get('page') || 1) });
       },
-      taiVe: async (url, tep) => { tai.push(url); fs.writeFileSync(tep, `clip ${url}`); return 2048; }
+      taiVeCat: async (x) => { cat.push(x); if (m.hongTai(x.urls[0])) throw new Error('tải clip lỗi 404'); fs.writeFileSync(x.tep, 'cat'); return { byte: 3, w: 1920, h: 1080, giay: 9.1, tu: 12, url: x.urls[0] }; },
+      taiVe: async (url, tep) => { tai.push(url); if (m.hongTai(url)) throw new Error('tải clip lỗi 404'); fs.writeFileSync(tep, `clip ${url}`); return 2048; }
     });
-    return { ql, goi, tai, tam, m, store };
+    return { ql, goi, tai, tam, m, store, cat };
   }
   const tuKhoaPexels = (q) => (/desert/.test(q) ? [pexelsVid(11, { giay: 9 }), pexelsVid(12, { giay: 8, slug: 'people-city' }), pexelsVid(13, { giay: 12 })]
     : /cave/.test(q) ? [pexelsVid(11, { giay: 9 }), pexelsVid(21, { giay: 10, slug: 'cave-entrance' })] : /olive/.test(q) ? [pexelsVid(31, { giay: 7, slug: 'olive-tree-branches' })] : []);
@@ -4477,9 +4490,9 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     const goi = [];
     const store = { data: {}, set(x) { Object.assign(this.data, x); } };
     const ql = new F.QuanLyFootage({ store, ngu: async () => {}, thuMucGoc: os.tmpdir(),
-      goc: { pexels: undefined, pixabay: undefined },   // đúng như main.js khi không có FOOTAGE_*_URL
+      goc: { pexels: undefined, pixabay: undefined, coverr: undefined },   // đúng như main.js khi không có FOOTAGE_*_URL
       fetch: async (u) => { goi.push(u); throw new Error(`Failed to fetch ${u}`); }, taiVe: async () => 0 });
-    assert.deepStrictEqual(ql.goc, { pexels: 'https://api.pexels.com', pixabay: 'https://pixabay.com' });
+    assert.deepStrictEqual(ql.goc, { pexels: 'https://api.pexels.com', pixabay: 'https://pixabay.com', coverr: 'https://api.coverr.co', wikimedia: 'https://commons.wikimedia.org', nasa: 'https://images-api.nasa.gov' });
     ql.datCaiDat({ pixabayKey: 'KHOA-GIA-PIXABAY-1', pexelsKey: 'KHOA/GIA+PEXELS' });
     await assert.rejects(() => ql.goiApi('pixabay', 'roman ruins', 6), (e) => /Pixabay: không kết nối được/.test(e.message) && !e.message.includes('KHOA-GIA') && e.message.includes('•••'));
     assert.ok(goi[0].startsWith('https://pixabay.com/api/videos/?key=KHOA-GIA-PIXABAY-1&q=roman%20ruins'), goi[0]);
@@ -4487,7 +4500,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     assert.ok(goi[1].startsWith('https://api.pexels.com/v1/videos/search?query=x'));
     assert.ok(!ql.anKhoa(`a ${encodeURIComponent('KHOA/GIA+PEXELS')} b KHOA/GIA+PEXELS`).includes('GIA'));
     assert.strictEqual(new F.QuanLyFootage({ store, goc: { pixabay: 'http://127.0.0.1:9/pixabay/' } }).goc.pixabay, 'http://127.0.0.1:9/pixabay');
-    assert.ok(/goc: \{ pexels: process\.env\.FOOTAGE_PEXELS_URL \|\| undefined, pixabay: process\.env\.FOOTAGE_PIXABAY_URL \|\| undefined \}/.test(docNguon('main.js')), 'main vẫn truyền undefined khi không kiểm — footage.js phải tự bỏ qua');
+    assert.ok(/goc: \{ pexels: process\.env\.FOOTAGE_PEXELS_URL \|\| undefined, pixabay: process\.env\.FOOTAGE_PIXABAY_URL \|\| undefined,/.test(docNguon('main.js')), 'main vẫn truyền undefined khi không kiểm — footage.js phải tự bỏ qua');
   });
 
   test('1.6.2 footage: chấm khớp từ khoá theo thẻ clip — bỏ clip chỉ trùng chữ phụ (thẻ thật của clip lạc đề Pixabay, 26/11/2026)', () => {
@@ -4738,7 +4751,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
       ql.tayDong();
       assert.strictEqual(dong, 1);
       assert.strictEqual(ql.trangThai().tay.bat, false);
-      assert.strictEqual(ql.loiTruocChay(), 'Chưa có khoá API Pexels hay Pixabay — nhập ở thẻ Khoá API rồi Lưu');
+      assert.strictEqual(ql.loiTruocChay(), 'Chưa có khoá API Pexels, Pixabay hay Coverr — nhập ở thẻ Khoá API rồi Lưu (hoặc bật Wikimedia Commons)');
       // Tải xong sau khi đã đóng cửa sổ vẫn lưu, không mở lại cửa sổ.
       assert.strictEqual(ql.tayNhanTai('z.mp4'), null);
       // Bài kiểm: một mẫu địa chỉ thay cho mọi trang.
@@ -4842,8 +4855,201 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     assert.ok(/tay: \{ mo: moCuaSoTay, dong: dongCuaSoTay \}/.test(m) && /mauTay: process\.env\.FOOTAGE_TAY_URL/.test(m));
     for (const id of ['ftTayTrang', 'ftTayMo', 'ftTayDang', 'ftTayTuKhoa', 'ftTayChep', 'ftTayBoQua', 'ftTayHien', 'ftTayDong', 'ftTayLoi', 'ftTayTatCa']) assert.ok(html.includes(`id="${id}"`), id);
     assert.ok(/footageTayMo: \(\{ trang, so, cheDo \} = \{\}\) => footage\.tayBatDau\(\{ trang, so, cheDo \}\)/.test(m), '1.9.1 LENH truyền chế độ');
-    assert.ok(/goiTay\('footageTayMo', \{ cheDo: 'loi' \}\)/.test(ui) && /goiTay\('footageTayMo', \{ cheDo: 'tatCa' \}\)/.test(ui), '1.9.1 hai nút Pexels');
+    assert.ok(/goiTay\('footageTayMo', \{ cheDo: 'loi', trang: \$\('#ftTayCheDoTrang'\)\.value \}\)/.test(ui) && /goiTay\('footageTayMo', \{ cheDo: 'tatCa', trang: \$\('#ftTayCheDoTrang'\)\.value \}\)/.test(ui), '1.9.1 hai nút Pexels (1.10.0: hoặc Mixkit)');
     assert.ok(/data-ft="tay"/.test(ui) && /goiTay\('footageTayMo', \{ trang: \$\('#ftTayTrang'\)\.value, so \}\)/.test(ui));
+  });
+
+  // ── 1.10.0 Coverr / Wikimedia Commons / NASA: hình dạng JSON chép từ API thật (27/12/2026) ──
+  const N = require('../src/main/footage-nguon'), C = require('../src/main/footage-cat');
+  const coverrVid = (id, o = {}) => ({ id, title: o.ten || 'Desert dunes', tags: o.tags || ['desert', 'dunes'], description: '', is_vertical: !!o.doc, aspect_ratio: '16:9', duration: o.giay || 11.6,
+    max_width: 2048, max_height: 1152, thumbnail: `https://storage.coverr.co/t/${id}`, urls: { mp4: `https://storage.coverr.co/videos/${id}?token=t`, mp4_download: `https://storage.coverr.co/videos/${id}/download?token=t` } });
+  const wikiVid = (id, ten, o = {}) => ({ pageid: id, ns: 6, index: o.index || id, title: `File:${ten}.webm`, videoinfo: [{ width: o.w || 1920, height: o.h || 1080, duration: o.giay || 47, mime: 'video/webm',
+    url: `https://upload.wikimedia.org/${id}.webm`, thumburl: `https://upload.wikimedia.org/${id}.jpg`, descriptionurl: `https://commons.wikimedia.org/wiki/File:${id}`,
+    derivatives: [{ src: `https://upload.wikimedia.org/${id}.mpd`, type: 'application/dash+xml', width: 1920, height: 1080 }, { src: `https://upload.wikimedia.org/${id}.360p.mpeg4.mov`, type: 'video/quicktime; codecs="mp4v"', width: 640, height: 360 },
+      { src: `https://upload.wikimedia.org/${id}.720p.vp9.webm`, type: 'video/webm; codecs="vp9, opus"', width: 1280, height: 720 }, { src: `https://upload.wikimedia.org/${id}.1080p.vp9.webm`, type: 'video/webm; codecs="vp9, opus"', width: 1920, height: 1080 }],
+    extmetadata: { LicenseShortName: { value: o.gp || 'Public domain' }, License: { value: o.ma || (o.gp ? '' : 'pd') }, Restrictions: { value: o.han || '' }, Artist: { value: '<a href="x">Ông A &amp; B</a>' }, Categories: { value: o.dm || 'CC-Zero|Videos by User A|Uploaded with mobile app' } } }] });
+  const nasaVid = (id, ten, o = {}) => ({ data: [{ nasa_id: id, title: ten, center: 'GSFC', media_type: 'video', keywords: o.kw || [], description: '' }], links: [{ rel: 'preview', href: `http://images-assets.nasa.gov/${id}~thumb.jpg` }] });
+  const moDs = (ql, tam, dong, ten = 'n') => { const f = path.join(tam, `${ten}_footage.csv`); fs.writeFileSync(f, `scene,nguon,tu_khoa,giay_can,tranh\n${dong.join('\n')}\n`); const r = ql.napTep(f); assert.ok(r.ok, JSON.stringify(r)); return (so) => ql.ds.canh.find((x) => x.so === so); };
+
+  test('1.10.0 chủ đề cảnh: vũ trụ → NASA, địa danh thật / phim tư liệu → Wikimedia, cảnh thường không hỏi NASA', () => {
+    for (const [tu, cd] of [['earth from space', 'vuTru'], ['spiral galaxy', 'vuTru'], ['planet mars surface', 'vuTru'], ['night sky stars timelapse', 'thuong'], ['empty space on table', 'thuong'], ['jerusalem old city', 'diaDanh'],
+      ['nile river boats', 'diaDanh'], ['ethiopian church', 'diaDanh'], ['archival footage crowd', 'tuLieu'], ['street 1920s', 'tuLieu'], ['grain silo', 'thuong'], ['olive tree wind', 'thuong'], ['desert dunes', 'thuong']]) assert.strictEqual(N.chuDe([tu]), cd, tu);
+    const { ql, tam } = dungFootage({ wiki: () => [], nasa: () => [] });
+    ql.datCaiDat({ pexelsKey: 'k', pixabayKey: 'p', coverrKey: 'c' });
+    const tang = (nguon, tu, tru) => ql.tangNguon({ nguon, tuKhoa: [tu] }, tru).map((t) => t.join('+')).join(' > ');
+    assert.strictEqual(tang('auto', 'desert dunes'), 'pexels+pixabay+coverr > wikimedia');
+    assert.strictEqual(tang('auto', 'earth from space'), 'pexels+pixabay+coverr+nasa > wikimedia');
+    assert.strictEqual(tang('auto', 'jerusalem wall'), 'pexels+pixabay+coverr+wikimedia');
+    assert.strictEqual(tang('nasa', 'earth from space'), 'nasa > pexels > pixabay > coverr > wikimedia');
+    assert.strictEqual(tang('auto', 'desert dunes', new Set(['pexels', 'coverr'])), 'pixabay > wikimedia', 'bỏ trang vừa hỏng');
+    ql.datCaiDat({ dungWikimedia: false, dungNasa: false, coverrKey: '' });
+    assert.strictEqual(tang('auto', 'earth from space'), 'pexels+pixabay', 'tắt / không khoá thì không hỏi');
+    assert.deepStrictEqual([ql.noiWiki('jerusalem old city walls'), ql.noiWiki('nile river'), ql.noiWiki('egypt kitchen bread'), ql.noiWiki('desert dunes')], [['jerusalem'], ['nile'], [], []], 'chỉ nới khi cụm là nơi + cảnh quan');
+    fs.rmSync(tam, { recursive: true, force: true });
+    assert.deepStrictEqual(F.docHang([['scene', 'nguon', 'tu_khoa'], ['1', 'NASA', 'a'], ['2', 'coverr', 'b'], ['3', 'mixkit', 'c']]).ds.map((x) => x.nguon), ['nasa', 'coverr', 'auto']);
+  });
+
+  test('1.10.0 chuẩn hoá: Coverr (bỏ dọc / AI), Wikimedia (chỉ PD / CC0 không hạn chế, bản webm đúng cỡ), NASA (bỏ bản tin KSC)', () => {
+    const cv = N.chuanCoverr({ hits: [coverrVid('a1'), coverrVid('a2', { doc: true }), { ...coverrVid('a3'), is_ai_generated: true }] });
+    assert.deepStrictEqual([cv.length, cv[0].id, cv[0].trang, /download/.test(cv[0].tep.url)], [1, 'coverr-a1', 'https://coverr.co/videos/a1', true]);
+    const w = N.chuanWikimedia({ query: { pages: [wikiVid(1, 'Jaffa Gate Jerusalem', { index: 2, dm: 'Videos of Jerusalem|CC-Zero|Uploaded with mobile app' }), wikiVid(2, 'A', { gp: 'CC BY-SA 4.0' }), wikiVid(3, 'B', { gp: 'CC BY 3.0' }), wikiVid(4, 'C', { han: 'personality' }),
+      wikiVid(5, 'D', { w: 640, h: 480 }), wikiVid(6, 'E', { giay: 1712 }), wikiVid(7, 'F', { gp: 'CC0', index: 1 }), wikiVid(8, 'Phim cu', { w: 1420, h: 1080, index: 9 })] } }, 1920, F.chonTep);
+    assert.deepStrictEqual(w.map((c) => c.id), ['wikimedia-7', 'wikimedia-1', 'wikimedia-8']);
+    assert.strictEqual(w[1].tep.url, 'https://upload.wikimedia.org/1.1080p.vp9.webm');
+    assert.strictEqual(w[1].tacGia, 'Ông A & B');
+    assert.ok(/jerusalem/.test(w[1].chu) && !/mobile|zero/.test(w[1].chu), `danh mục bảo trì không tính vào chữ khớp (${w[1].chu})`);
+    assert.strictEqual(N.chuanWikimedia({ query: { pages: [wikiVid(1, 'x')] } }, 1280, F.chonTep)[0].tep.w, 1280);
+    assert.deepStrictEqual(N.chuanWikimedia({ batchcomplete: true }, 1920, F.chonTep), [], 'không có kết quả');
+    const n = N.chuanNasa({ collection: { items: [nasaVid('KSC-07-S-00003', 'KSC-07-S-00003 views'), nasaVid('g', 'How Galaxies Evolve', { kw: ['galaxy'] }), nasaVid('Earth Views', 'Earth Views from the International Space Station')] } });
+    assert.deepStrictEqual(n.map((c) => [c.id, c.trang]), [['nasa-Earth Views', 'https://images.nasa.gov/details/Earth%20Views']]);
+    assert.deepStrictEqual(['0:03:20', '0:52:34', '70.2 s', ''].map(N.docGiay), [200, 3154, 70.2, 0]);
+    const as = { collection: { items: ['orig', 'large', 'medium'].map((k) => ({ href: `http://images-assets.nasa.gov/video/x/x~${k}.mp4` })) } };
+    assert.deepStrictEqual(N.tepNasa(as, { 'QuickTime:Duration': '0:01:10', 'QuickTime:ImageWidth': 1920, 'QuickTime:ImageHeight': 1080 }, { giay: 7 }).urls, ['https://images-assets.nasa.gov/video/x/x~large.mp4', 'https://images-assets.nasa.gov/video/x/x~medium.mp4']);
+    assert.throws(() => N.tepNasa(as, { 'QuickTime:Duration': '0:44:00' }), /dài 44 phút/);
+    assert.throws(() => N.tepNasa(as, { 'QuickTime:Duration': '0:01:00', 'QuickTime:ImageWidth': 640, 'QuickTime:ImageHeight': 480 }), /640×480/);
+    assert.strictEqual(N.chuGhiCong([{ nguon: 'pexels' }]), '');
+    assert.strictEqual(N.chuGhiCong([{ nguon: 'coverr' }, { nguon: 'coverr' }]), 'Videos by Coverr: https://coverr.co');
+    assert.ok(/NASA[\s\S]*- Gate \(CC0\): https:\/\/c\/1/.test(N.chuGhiCong([{ nguon: 'nasa' }, { nguon: 'wikimedia', id: 'w1', tieuDe: 'Gate', giayPhep: 'CC0', trang: 'https://c/1' }])));
+    assert.deepStrictEqual(F.giuUngVien([...Array(9)].map((_, i) => ({ id: i, nguon: 'pexels' })).concat([{ id: 'n', nguon: 'nasa' }, { id: 'n2', nguon: 'nasa' }])).map((c) => c.id), [0, 1, 2, 3, 4, 5, 6, 7, 'n']);
+  });
+
+  testAsync('1.10.0 chọn trang theo độ khớp: cảnh vũ trụ lấy NASA (cắt), địa danh gồm Wikimedia (bỏ tin tức), cảnh thường chỉ dùng Wikimedia khi trang khác không có', async () => {
+    const { ql, goi, cat, tam } = dungFootage({
+      pexelsVid: (q) => (/earth/.test(q) ? [pexelsVid(11, { slug: 'earth-space' })] : /desert/.test(q) ? [pexelsVid(12, { slug: 'desert-dunes' })] : []),
+      coverr: (q) => (/desert/.test(q) ? [coverrVid('d1')] : []),
+      nasa: () => [nasaVid('tuan', 'This Week @NASA: Earth from Space'), nasaVid('Earth Views', 'Earth views from space')],
+      wiki: (q) => (/jerusalem/.test(q) ? [wikiVid(1, 'US Embassy Jerusalem old city ceremony'), wikiVid(2, 'Damascus Gate Jerusalem'), wikiVid(4, 'President visits Jerusalem')] : /olive/.test(q) ? [wikiVid(3, 'Olive tree in wind')] : []) });
+    try {
+      ql.datCaiDat({ pexelsKey: 'k', coverrKey: ' COVERR-KHOA-77 ' });
+      const x = moDs(ql, tam, ['1,auto,earth from space,7,', '2,auto,jerusalem old city,7,', '3,auto,olive tree,7,', '4,auto,desert dunes; sand dunes,7,']);
+      const r = await ql.chay();
+      assert.deepStrictEqual([r.xong, r.hong], [4, 0], JSON.stringify(ql.ds.canh.map((c) => c.loi)));
+      assert.deepStrictEqual([1, 2, 3, 4].map((so) => x(so).clip.id), ['nasa-Earth Views', 'wikimedia-2', 'wikimedia-3', 'pexels-12']);
+      assert.deepStrictEqual(cat[0].urls, ['https://images-assets.nasa.gov/video/Earth Views/Earth Views~large.mp4', 'https://images-assets.nasa.gov/video/Earth Views/Earth Views~medium.mp4']);
+      assert.ok(/AIAutomationStudio.*github\.com/.test(cat[1].headers['User-Agent']) && goi.filter((g) => /wikimedia/.test(g.url)).every((g) => /AIAutomationStudio/.test(g.hd['User-Agent'])), 'Wikimedia: User-Agent có tên app + liên hệ');
+      assert.ok(!goi.some((g) => /nasa/.test(g.url) && /olive|desert|jerusalem/.test(g.url)), 'không hỏi NASA cho cảnh thường');
+      assert.ok(!goi.some((g) => /wikimedia/.test(g.url) && /desert/.test(decodeURIComponent(g.url))), 'cảnh thường có clip rồi thì không hỏi Wikimedia');
+      assert.strictEqual(goi.filter((g) => /coverr/.test(g.url) && /dunes/.test(g.url)).length, 1, 'Coverr: có clip khớp thì không tốn thêm lượt cho cụm sau');
+      assert.ok(goi.filter((g) => /coverr/.test(g.url)).every((g) => g.hd['x-api-key'] === 'COVERR-KHOA-77' && !g.url.includes('KHOA')), 'khoá Coverr ở header');
+      const tt = JSON.stringify(ql.trangThai());
+      assert.ok(!tt.includes('COVERR-KHOA') && /"coverrDuoi":"A-77"/.test(tt) && /courtesy of NASA/.test(ql.trangThai().ghiCong));
+      assert.deepStrictEqual([x(1).clip.giay, x(1).clip.canCat], [9.1, true], 'độ dài là của đoạn đã cắt');
+      const txt = fs.readFileSync(path.join(ql.ds.thuMuc, 'nguon-footage.txt'), 'utf8');
+      assert.ok(/^0002\tWikimedia Commons\tÔng A & B\thttps:\/\/commons\.wikimedia\.org\/wiki\/File:2\tPublic domain$/m.test(txt) && /Dán vào mô tả video/.test(txt), txt);
+      // Mất file → tải lại đúng clip đã cắt, không tìm lại.
+      fs.rmSync(path.join(ql.ds.thuMuc, '0002.mp4'));
+      const n = goi.length;
+      await ql.chay();
+      assert.deepStrictEqual([goi.length, cat.length, x(2).clip.id, x(2).clip.canCat], [n, 4, 'wikimedia-2', true]);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  testAsync('1.10.0 phim tư liệu: Wikimedia tìm bỏ chữ "archival footage", chỉ nhận phim quay đúng thời đó (kể cả bản quét nhỏ), không lấy clip đời nay', async () => {
+    assert.deepStrictEqual(N.tuLieu('archival footage city street 1920s'), { cum: 'city street', tu: 1920, den: 1929 });
+    assert.deepStrictEqual(N.tuLieu('old film train'), { cum: 'train', tu: 1888, den: 1969 });
+    assert.deepStrictEqual(N.tuLieu('jerusalem 1897'), { cum: 'jerusalem', tu: 1892, den: 1902 });
+    const { ql, goi, cat, tam } = dungFootage({ wiki: () => [wikiVid(1, 'City street today', { dm: 'Videos of 2016' }), wikiVid(2, 'City street 1897'), wikiVid(3, 'Busy city street', { w: 960, h: 720, dm: 'Videos of 1925' }), wikiVid(4, 'City street', { w: 480, h: 360, dm: '1921 films' })] });
+    try {
+      const x = moDs(ql, tam, ['1,auto,archival footage city street 1920s,7,']);
+      await ql.chay();
+      assert.strictEqual(x(1).clip && x(1).clip.id, 'wikimedia-3', x(1).loi);
+      assert.ok(goi.length === 1 && /unrestricted\+city\+street&/.test(goi[0].url), goi[0].url);
+      assert.strictEqual(cat[0].hep, 900);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  testAsync('1.10.0 tải ở một trang hỏng → tự sang trang khác; API một trang hỏng → vẫn chọn trang khác; hỏng hết → Lỗi ghi từng trang', async () => {
+    const { ql, tai, tam, m, goi } = dungFootage({ pexelsVid: (q) => (/desert/.test(q) ? [pexelsVid(11), pexelsVid(12), pexelsVid(13)] : /cave/.test(q) ? [pexelsVid(21, { slug: 'cave' }), pexelsVid(22, { slug: 'cave' })] : /olive/.test(q) ? [pexelsVid(31, { slug: 'olive-tree' })] : []),
+      pixabayVid: (q) => (/desert/.test(q) ? [pixabayVid(41, { tags: 'desert, dunes' })] : []), coverr: () => [], wiki: (q) => (/cave/.test(q) ? [wikiVid(5, 'Cave entrance')] : []) });
+    const nk = []; ql.log = (muc, chu) => nk.push(chu);
+    try {
+      ql.datCaiDat({ pexelsKey: 'k', pixabayKey: 'p', coverrKey: 'c' });
+      m.hongTai = (u) => /pexels/.test(u);
+      m.hongApi = { coverr: 500 };
+      const x = moDs(ql, tam, ['1,auto,desert dunes,7,', '2,auto,cave,7,', '3,auto,olive tree,7,']);
+      const r = await ql.chay();
+      assert.deepStrictEqual([r.xong, r.hong], [2, 1]);
+      assert.strictEqual(x(1).clip.id, 'pixabay-41', 'Pexels hỏng → sang Pixabay ngay, không thử hết clip Pexels');
+      assert.strictEqual(tai.filter((u) => /pexels\/1/.test(u)).length, 1);
+      assert.strictEqual(x(2).clip.id, 'wikimedia-5', 'không trang nào khác trong danh sách chọn → tìm thêm ở Wikimedia');
+      assert.ok(x(3).trangThai === 'loi' && /tải clip lỗi 404/.test(x(3).loi), x(3).loi);
+      assert.ok(nk.some((c) => /Cảnh 0001: Pexels tải không được \(tải clip lỗi 404\) → chuyển sang Pixabay/.test(c)), nk.join('\n'));
+      assert.ok(goi.some((g) => /coverr/.test(g.url)));
+      assert.ok(!fs.existsSync(path.join(ql.ds.thuMuc, '0003.mp4')));
+      // Đã có đường lui → Đổi clip cũng tự chuyển trang.
+      assert.ok((await ql.doi(1)).ok === false && x(1).clip.id === 'pixabay-41' && x(1).trangThai === 'xong', 'đổi mà clip khác hỏng hết: giữ clip cũ');
+      m.hongTai = () => false;
+      await ql.chay();
+      assert.strictEqual(x(3).clip.id, 'pexels-31', 'Tải footage lần nữa: cảnh lỗi tải được');
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  testAsync('1.10.0 trang tải hỏng 3 lần liền → cảnh sau ưu tiên trang khác; bấm Dừng lúc đang cắt → cảnh về Chờ, không tính Lỗi', async () => {
+    const { ql, tai, tam, m } = dungFootage({ pexelsVid: () => [pexelsVid(11), pexelsVid(12), pexelsVid(13), pexelsVid(14), pexelsVid(15)], pixabayVid: () => [51, 52, 53, 54, 55].map((i) => pixabayVid(i, { tags: 'desert, dunes' })), nasa: () => [nasaVid('e', 'Earth views from space')] });
+    try {
+      ql.datCaiDat({ pexelsKey: 'k', pixabayKey: 'p' });
+      m.hongTai = (u) => /pexels/.test(u);
+      let x = moDs(ql, tam, [1, 2, 3, 4, 5].map((i) => `${i},auto,desert dunes,7,`));
+      await ql.chay();
+      assert.ok([1, 2, 3, 4, 5].every((so) => /^pixabay/.test(x(so).clip.id)));
+      assert.ok(tai.filter((u) => /pexels/.test(u)).length <= 3, `thôi thử Pexels (${tai.join()})`);
+      x = moDs(ql, tam, ['7,nasa,earth from space,7,'], 'dung');
+      ql.o.taiVeCat = async (o) => { ql.dungLai(); assert.ok(o.dung()); throw new Error('đã dừng'); };
+      const r = await ql.chay();
+      assert.deepStrictEqual([r.hong, x(7).trangThai, x(7).loi], [0, 'cho', '']);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  testAsync('1.10.0 cắt phim thật bằng ffmpeg đi kèm: bỏ màn đen + chỗ chuyển cảnh, ra MP4 16:9 không tiếng; file quá nặng / không phải video → lỗi, không để file dở', async () => {
+    const goi = { win32: 'compositor-win32-x64-msvc', linux: 'compositor-linux-x64-gnu', darwin: process.arch === 'arm64' ? 'compositor-darwin-arm64' : 'compositor-darwin-x64' }[process.platform];
+    const ff = path.dirname(require.resolve(`@remotion/${goi}/package.json`));
+    // Đoạn liền: 6 hình đen, 8 hình cảnh A, 40 hình cảnh B (4 hình / giây).
+    const hinh = (f) => Buffer.from(Array.from({ length: 32 * 18 }, (_, i) => f(i % 32, Math.floor(i / 32))));
+    const A = hinh((x) => (x < 16 ? 200 : 40)), B = hinh((x, y) => (y < 9 ? 30 : 210)), den = hinh(() => 0);
+    const d = C.timDoan(Buffer.concat([...Array(6).fill(den), ...Array(8).fill(A), ...Array(40).fill(B)]), { can: 6 });
+    assert.deepStrictEqual(d, { tu: 3.5, dai: 10 });
+    assert.strictEqual(C.timDoan(Buffer.concat([den, den]), { can: 1 }), null);
+    const tam = fs.mkdtempSync(path.join(os.tmpdir(), 'cat-'));
+    try {
+      const phim = fs.readFileSync(path.join(__dirname, 'fixture-phim.webm')), tep = path.join(tam, 'Videos', '0001.mp4');
+      const tra = (buf, st = 200) => async () => new Response(buf, { status: st, headers: { 'content-length': String(buf.length) } });
+      const r = await C.taiVaCat({ fetch: tra(phim), thuMucFf: ff, urls: ['a'], tep, giay: 4 });
+      assert.ok(r.w === 1440 && r.h === 810 && r.giay >= 5 && r.giay <= 6 && r.tu >= 4 && r.tu <= 6, JSON.stringify(r));
+      const o = await C.doPhim(ff, tep);
+      assert.ok(o.w === 1440 && Math.abs(o.giay - r.giay) < 0.2);
+      assert.ok(!/audio/.test(String(await C.chayFf(ff, 'ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', tep]))), 'không có tiếng');
+      const tep2 = path.join(tam, 'Videos', '0002.mp4');
+      await assert.rejects(() => C.taiVaCat({ fetch: tra(phim), thuMucFf: ff, urls: ['a'], tep: tep2, giay: 4, toiDa: 1000 }), /quá nặng/);
+      await assert.rejects(() => C.taiVaCat({ fetch: tra(Buffer.alloc(5000, 7)), thuMucFf: ff, urls: ['a'], tep: tep2, giay: 4 }), /ffprobe|không phải video/);
+      await assert.rejects(() => C.taiVaCat({ fetch: tra(phim, 404), thuMucFf: ff, urls: ['a', 'b'], tep: tep2, giay: 4 }), /tải clip lỗi 404/);
+      await assert.rejects(() => C.taiVaCat({ fetch: tra(phim), thuMucFf: '/khong-co', urls: ['a'], tep: tep2 }), /thiếu bộ cắt phim/);
+      assert.deepStrictEqual(fs.readdirSync(path.join(tam, 'Videos')), ['0001.mp4']);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
+  test('1.10.0 Tải tay Mixkit: địa chỉ tìm theo thẻ, mã clip, chế độ lỗi / toàn bộ mở được Mixkit; giao diện đủ ô', () => {
+    assert.strictEqual(F.urlTimTay('mixkit', 'desert dunes aerial'), 'https://mixkit.co/free-stock-video/desert-dunes/');
+    assert.strictEqual(F.urlTimTay('mixkit', 'ancient olive tree wind'), 'https://mixkit.co/free-stock-video/olive-tree/');
+    assert.strictEqual(F.urlTimTay('mixkit', 'dark night'), 'https://mixkit.co/free-stock-video/dark-night/');
+    assert.strictEqual(F.idTuTrang('https://mixkit.co/free-stock-video/camels-walking-in-the-desert-4285/'), 'mixkit-4285');
+    assert.strictEqual(F.idTuTrang('https://mixkit.co/free-stock-video/desert/'), '');
+    assert.strictEqual(F.idTuTai('https://assets.mixkit.co/videos/4285/4285-1080.mp4', '', 'mixkit'), 'mixkit-4285');
+    const { ql, tam } = dungFootage({}); const mo = [];
+    ql.o.tay = { mo: (trang, url) => mo.push([trang, url]), dong: () => {} };
+    const x = moDs(ql, tam, ['1,auto,desert dunes,7,', '2,auto,cave entrance,7,']);
+    x(2).trangThai = 'loi';
+    assert.ok(ql.tayBatDau({ cheDo: 'loi', trang: 'mixkit' }).ok);
+    assert.deepStrictEqual([mo[0], ql.tay.cheDo, ql.trangThai().tay.tenTrang], [['mixkit', 'https://mixkit.co/free-stock-video/cave-entrance/'], 'loi', 'Mixkit']);
+    fs.mkdirSync(ql.ds.thuMuc, { recursive: true });
+    fs.writeFileSync(ql.tayNhanTai('mixkit-cave-99.mp4', 'https://assets.mixkit.co/videos/99/99-1080.mp4', '').tepTam, Buffer.alloc(3000));
+    ql.tayXongTai(true, 'https://mixkit.co/free-stock-video/cave-99/', 'completed');
+    assert.deepStrictEqual([x(2).clip.id, x(2).clip.nguon], ['mixkit-99', 'mixkit']);
+    ql.tayDong();
+    fs.rmSync(tam, { recursive: true, force: true });
+    const html = docNguon('src/ui/index.html', true), mm = docNguon('main.js');
+    for (const id of ['ftCoverr', 'ftCoverrGhi', 'ftWikimedia', 'ftNasa', 'ftTayCheDoTrang']) assert.ok(html.includes(`id="${id}"`), id);
+    assert.ok(/<option value="mixkit">Mixkit<\/option><option value="storyblocks">/.test(html) && /Videos by Coverr<\/a>/.test(html));
+    assert.ok(/taiVeCat: taiFootageCat/.test(mm) && /uaWiki: `AIAutomationStudio\/\$\{pkg\.version\}/.test(mm) && /FOOTAGE_NASA_URL \|\| undefined/.test(mm));
   });
 
   test('1.8.1 mã clip từ trang clip / địa chỉ tải (Pexels, Pixabay, Storyblocks)', () => {

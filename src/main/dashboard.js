@@ -8,7 +8,7 @@
 //    <tên> - nhac flowmusic.txt    prompt nhạc, cách nhau bằng dòng trống   → BGM/001.mp3
 //    <tên> - thumbnail.txt         prompt thumbnail (dòng trống)            → thumbnail/001.png
 //    <tên>_motion.xlsx             video motion graphic                     → Videos/0012.mp4
-//    <tên>_footage.xlsx            footage stock (Pexels / Pixabay)         → Videos/0014.mp4
+//    <tên>_footage.xlsx            footage stock (nhiều trang, footage.js)    → Videos/0014.mp4
 //    <tên>_am_thanh.xlsx           hiệu ứng âm thanh (Freesound / ElevenLabs) → SFX/<cụm từ khoá>.mp3 (1.9.0)
 //    <tên>_tts.xlsx, _overlay.xlsx, Audio/   — của TTS Clone Studio / CapCut Draft Studio (chỉ hiện trạng thái)
 //

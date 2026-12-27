@@ -170,6 +170,7 @@ function pngDon(w, h, [r, g, b]) {
 // 1.6.0 API Pexels / Pixabay giả: trả clip theo từ khoá (đúng hình dạng JSON thật), clip tải về là tests/fixture-video.mp4.
 const ft = { goi: [], tai: [], pexels429: false, hongTai: [] };
 const videoMau = fs.readFileSync(path.join(__dirname, 'fixture-video.mp4'));
+const phimMau = fs.readFileSync(path.join(__dirname, 'fixture-phim.webm'));
 const ANH_NHO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8DwnwEJMDGgAQAy2wIDqvFBJQAAAABJRU5ErkJggg==';
 function footageApi(req, res, goc) {
   const json = (o, st = 200, hdr = {}) => { res.writeHead(st, { 'content-type': 'application/json', ...hdr }); res.end(JSON.stringify(o)); };
@@ -211,6 +212,34 @@ function footageApi(req, res, goc) {
     const ds = /night|stars/.test(q) ? [hit(201, 12, 'night, sky, stars')] : /desert|sand/.test(q) ? [hit(501, 10, 'desert, dunes, sand'), hit(502, 9, 'city, desert, dunes, sand'), hit(503, 9, 'meal, pan, close up, sand')] : [];
     return json({ total: ds.length, totalHits: ds.length, hits: ds });
   }
+  // 1.10.0 Coverr / Wikimedia Commons / NASA giả (hình dạng JSON chép từ API thật 27/12/2026); phim = tests/fixture-phim.webm.
+  if (/^\/__ft\/phim\//.test(u.pathname)) {
+    const ten = u.pathname.split('/').pop();
+    ft.tai.push(ten); (ft.ua = ft.ua || []).push(req.headers['user-agent'] || '');
+    if (ft.hongTai.includes(ten)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'video/webm', 'content-length': phimMau.length }); res.end(phimMau); return;
+  }
+  if (u.pathname === '/coverr/videos') {
+    const q = u.searchParams.get('query') || '';
+    ft.goi.push({ nguon: 'coverr', q, khoa: req.headers['x-api-key'] || '' });
+    if (req.headers['x-api-key'] !== 'KHOA-COVERR-E2E') return json({ message: 'Invalid API_KEY' }, 401);
+    const hits = /lamp/.test(q) ? [{ id: 'den1', title: 'Oil lamp burning', tags: ['oil lamp'], is_vertical: false, duration: 9, max_width: 1920, max_height: 1080, thumbnail: ANH_NHO, urls: { mp4_download: `${goc}/__ft/clip/cv-den1.mp4` } }] : [];
+    return json({ page: 0, pages: 1, page_size: 40, total: hits.length, hits });
+  }
+  if (u.pathname === '/wikimedia/w/api.php') {
+    const q = u.searchParams.get('gsrsearch') || '';
+    ft.goi.push({ nguon: 'wikimedia', q, ua: req.headers['user-agent'] || '' });
+    const p = (id, ten, gp) => ({ pageid: id, index: id, title: `File:${ten}.webm`, categories: [{ title: 'Category:Videos from Jerusalem' }], videoinfo: [{ width: 1440, height: 1080, duration: 13.5, mime: 'video/webm', url: `${goc}/__ft/phim/wiki${id}.webm`,
+      thumburl: ANH_NHO, descriptionurl: `https://commons.wikimedia.org/wiki/File:${id}`, derivatives: [], extmetadata: { LicenseShortName: { value: gp }, License: { value: gp === 'CC0' ? 'cc0' : '' }, Artist: { value: 'Lumiere' } } }] });
+    return json(/jerusalem/.test(q) ? { query: { pages: [p(1, 'Jaffa Gate Jerusalem', 'CC BY-SA 4.0'), p(2, 'Damascus Gate Jerusalem', 'CC0')] } } : { batchcomplete: true });
+  }
+  if (u.pathname === '/nasa/search') {
+    ft.goi.push({ nguon: 'nasa', q: u.searchParams.get('q') });
+    return json({ collection: { items: [{ data: [{ nasa_id: 'Earth Views', title: 'Earth views from space', center: 'HQ', media_type: 'video', keywords: [] }], links: [{ rel: 'preview', href: ANH_NHO }] }], metadata: { total_hits: 1 } } });
+  }
+  if (/^\/nasa\/asset\//.test(u.pathname)) return json({ collection: { items: ['orig', 'large', 'medium'].map((k) => ({ href: `${goc}/__ft/phim/nasa~${k}.mp4` })) } });
+  if (/^\/nasa\/metadata\//.test(u.pathname)) return json({ location: `${goc}/nasa/meta.json` });
+  if (u.pathname === '/nasa/meta.json') return json({ 'QuickTime:Duration': '0:00:13', 'QuickTime:ImageWidth': 1440, 'QuickTime:ImageHeight': 1080 });
   json({ loi: 'khong-co' }, 404);
 }
 // 1.9.0 API Freesound / ElevenLabs giả: tìm (đúng hình dạng JSON của /apiv2/search/), bản nghe thử là tests/fixture-giong.mp3.
@@ -249,7 +278,7 @@ function amThanhApi(req, res, goc) {
   json({ loi: 'khong-co' }, 404);
 }
 const sv = http.createServer((req, res) => {
-  if (/^\/(pexels|pixabay|__ft|__stock)\//.test(req.url)) { footageApi(req, res, `http://127.0.0.1:${sv.address().port}`); return; }
+  if (/^\/(pexels|pixabay|coverr|wikimedia|nasa|__ft|__stock)\//.test(req.url)) { footageApi(req, res, `http://127.0.0.1:${sv.address().port}`); return; }
   if (/^\/(freesound|eleven|__am)\//.test(req.url)) { amThanhApi(req, res, `http://127.0.0.1:${sv.address().port}`); return; }
   if (req.method === 'POST' && req.url === '/__flow-ghi') {
     let b = '';
@@ -367,6 +396,7 @@ sv.listen(0, '127.0.0.1', () => {
     env: { ...process.env, MUSE_URL: url, MUSE_TEST: FLOW ? 'tests/flow-e2e-chay.js' : NHAC ? 'tests/nhac-e2e-chay.js' : DRIVE ? 'tests/drive-e2e-chay.js' : QUET ? 'tests/quet-e2e-chay.js' : THEODOI ? 'tests/theo-doi-e2e-chay.js' : KIEMDO ? 'tests/kiem-do-e2e-chay.js' : DONDEP ? 'tests/don-dep-e2e-chay.js' : FOOTAGE ? 'tests/footage-e2e-chay.js' : MOTION ? 'tests/motion-e2e-chay.js' : DASH ? 'tests/dashboard-e2e-chay.js' : AMTHANH ? 'tests/am-thanh-e2e-chay.js' : 'tests/e2e-chay.js', ...(NHAC ? { NHAC_CHO_PHIEN_MS: '4000' } : {}), DRIVE_URL: url, NHAC_URL: `${url}/fmusic/`, MUSE_DATA_DIR: path.join(tam, 'data'),
       MUSE_E2E_TAM: tam, MUSE_NO_UPDATE_CHECK: '1', MUSE_CHO_KET_NOI_MS: '4000',
       ...(KIEMDO ? { MUSE_DANH_THUC_MS: '4000', MUSE_DANH_THUC_CACH_MS: '8000', MUSE_DANH_THUC_SAU_MS: '3000', MUSE_DANH_THUC_SAU_MO_MS: '2000' } : {}), FOOTAGE_PEXELS_URL: `${url}/pexels`, FOOTAGE_PIXABAY_URL: `${url}/pixabay`,
+      FOOTAGE_COVERR_URL: `${url}/coverr`, FOOTAGE_WIKIMEDIA_URL: `${url}/wikimedia`, FOOTAGE_NASA_URL: `${url}/nasa`,
       FOOTAGE_TAY_URL: `${url}/__stock/tim?q={q}&trang={trang}`, AM_FREESOUND_URL: `${url}/freesound`, AM_ELEVEN_URL: `${url}/eleven`,
       ...(FLOW ? { FLOW_TEST_URL: `${url}/fx/vi/tools/flow`, FLOW_TEST_HOST: '^http://127\\.0\\.0\\.1:\\d+/fx/',
         FLOW_TEST_NGUON: 'tests/flow-gia/nguon.js', FLOW_CHO_SAN_SANG_MS: '30000', FLOW_CHO_TAI_MS: '45000' } : {}) },
