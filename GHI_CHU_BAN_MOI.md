@@ -1,4 +1,18 @@
-# AI Automation Studio 1.9.2
+# AI Automation Studio 1.10.0
+
+- **Footage: thêm 3 trang tải tự động — Coverr, Wikimedia Commons, NASA** (bên cạnh Pexels, Pixabay), đều qua API chính thức.
+  - **Coverr:** cần khoá miễn phí. Vào **coverr.co/developers** → đăng nhập → tạo ứng dụng → dán khoá vào *Footage → Khoá Coverr* → **Lưu**. Gói miễn phí 50 lượt tìm / giờ. App bỏ clip dọc và clip do AI tạo.
+  - **Wikimedia Commons:** không cần khoá. Chỉ lấy phim **Public domain / CC0**, bỏ clip tin tức, chính trị. Hợp với địa danh thật và phim tư liệu cũ; kho nhỏ nên nhiều từ khoá không có clip.
+  - **NASA:** không cần khoá. Chỉ tìm cho cảnh vũ trụ (từ khoá kiểu *earth from space, planet, solar flare*), chỉ lấy phim kiểu cảnh nền, bỏ bản tin và phim giải thích.
+- **App tự chọn trang theo cảnh.** Mỗi cảnh, app tìm ở các trang hợp với cảnh đó rồi lấy clip khớp từ khoá nhất. Nhật ký ghi mỗi trang có bao nhiêu clip khớp và app chọn trang nào.
+- **Tải lỗi thì tự sang trang khác.** Clip ở một trang tải không được → app lấy ngay clip của trang khác, tối đa 6 clip một cảnh. Trang nào hỏng 3 lần liền thì cảnh sau ưu tiên trang khác. Thử hết mới báo Lỗi, kèm lý do từng trang.
+- **Phim Wikimedia / NASA được cắt sẵn.** Phim gốc dài hoặc là WebM, nên app tải về, tìm một đoạn liền (bỏ màn đen và chỗ chuyển cảnh), cắt đủ dài cho cảnh, về 16:9, đổi sang MP4 và **bỏ tiếng**. Mỗi cảnh loại này lâu hơn Pexels.
+- **Ghi nguồn:** nút **Chép ghi nguồn** ở danh sách cảnh chép sẵn đoạn dán vào mô tả video. Có clip Coverr (khoá miễn phí) thì **bắt buộc** dán dòng *Videos by Coverr*. Đoạn này cũng nằm trong `nguon-footage.txt`.
+- **Tải tay thêm Mixkit.** Mixkit cấm tải bằng máy nên bạn tự chọn và bấm Download như Pexels. Hai nút *Tải tay lại cảnh lỗi* / *Tải tay toàn bộ* chọn được Pexels hoặc Mixkit. Chỉ lấy clip ghi **Free License**; clip **Restricted License** không được dùng cho video kiếm tiền.
+- File `_footage.xlsx`: cột `nguon` nhận thêm `coverr`, `wikimedia`, `nasa`. File cũ dùng bình thường.
+- Muốn giống bản cũ: tắt *Dùng Wikimedia Commons* và *Dùng NASA*, để trống khoá Coverr.
+
+## Bản 1.9.2
 
 Sửa mục **Tạo nhạc (Flow Music)** theo nhật ký và trang thật ngày 27/12/2026.
 
