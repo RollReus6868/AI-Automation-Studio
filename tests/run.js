@@ -4944,6 +4944,20 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     } finally { fs.rmSync(tam, { recursive: true, force: true }); }
   });
 
+  testAsync('1.10.0 phim tư liệu: Wikimedia tìm bỏ chữ "archival footage", chỉ nhận phim quay đúng thời đó (kể cả bản quét nhỏ), không lấy clip đời nay', async () => {
+    assert.deepStrictEqual(N.tuLieu('archival footage city street 1920s'), { cum: 'city street', tu: 1920, den: 1929 });
+    assert.deepStrictEqual(N.tuLieu('old film train'), { cum: 'train', tu: 1888, den: 1969 });
+    assert.deepStrictEqual(N.tuLieu('jerusalem 1897'), { cum: 'jerusalem', tu: 1892, den: 1902 });
+    const { ql, goi, cat, tam } = dungFootage({ wiki: () => [wikiVid(1, 'City street today', { dm: 'Videos of 2016' }), wikiVid(2, 'City street 1897'), wikiVid(3, 'Busy city street', { w: 960, h: 720, dm: 'Videos of 1925' }), wikiVid(4, 'City street', { w: 480, h: 360, dm: '1921 films' })] });
+    try {
+      const x = moDs(ql, tam, ['1,auto,archival footage city street 1920s,7,']);
+      await ql.chay();
+      assert.strictEqual(x(1).clip && x(1).clip.id, 'wikimedia-3', x(1).loi);
+      assert.ok(goi.length === 1 && /unrestricted\+city\+street&/.test(goi[0].url), goi[0].url);
+      assert.strictEqual(cat[0].hep, 900);
+    } finally { fs.rmSync(tam, { recursive: true, force: true }); }
+  });
+
   testAsync('1.10.0 tải ở một trang hỏng → tự sang trang khác; API một trang hỏng → vẫn chọn trang khác; hỏng hết → Lỗi ghi từng trang', async () => {
     const { ql, tai, tam, m, goi } = dungFootage({ pexelsVid: (q) => (/desert/.test(q) ? [pexelsVid(11), pexelsVid(12), pexelsVid(13)] : /cave/.test(q) ? [pexelsVid(21, { slug: 'cave' }), pexelsVid(22, { slug: 'cave' })] : /olive/.test(q) ? [pexelsVid(31, { slug: 'olive-tree' })] : []),
       pixabayVid: (q) => (/desert/.test(q) ? [pixabayVid(41, { tags: 'desert, dunes' })] : []), coverr: () => [], wiki: (q) => (/cave/.test(q) ? [wikiVid(5, 'Cave entrance')] : []) });

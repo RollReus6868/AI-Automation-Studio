@@ -128,7 +128,7 @@ async function taiFile(fetch, url, headers, tep, { toiDa = TOI_DA_BYTE, dung } =
  * Tải phim (thử lần lượt urls khi bản đầu quá nặng / lỗi) → cắt → <tep>.mp4. File dở nằm ở thư mục tạm / .part, lỗi thì xoá.
  * Trả { byte, w, h, giay, tu, url }.
  */
-async function taiVaCat({ fetch, thuMucFf, urls, headers, tep, giay = 0, rong = 1920, dung, toiDa }) {
+async function taiVaCat({ fetch, thuMucFf, urls, headers, tep, giay = 0, rong = 1920, hep = 1200, dung, toiDa }) {
   if (!thuMucFf || !fs.existsSync(thuMucFf)) throw new Error('thiếu bộ cắt phim (ffmpeg) trong bản cài');
   const tam = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'aas-footage-'));
   const goc = path.join(tam, 'goc'), phan = `${tep}.part`;
@@ -139,7 +139,7 @@ async function taiVaCat({ fetch, thuMucFf, urls, headers, tep, giay = 0, rong = 
     }
     if (loi) throw loi;
     const phim = await doPhim(thuMucFf, goc, { dung });
-    if (phim.w < 1200 || phim.w < phim.h * 1.3) throw new Error(`phim cỡ ${phim.w}×${phim.h} — bỏ`);
+    if (phim.w < hep || phim.w < phim.h * 1.3) throw new Error(`phim cỡ ${phim.w}×${phim.h} — bỏ`);
     const d = await chonDoan(thuMucFf, goc, phim, giay, { dung });
     const { args } = thamSoCat({ vao: goc, ra: phan, tu: d.tu, dai: d.dai, w: phim.w, h: phim.h, fps: phim.fps, rong });
     await fs.promises.mkdir(path.dirname(tep), { recursive: true });

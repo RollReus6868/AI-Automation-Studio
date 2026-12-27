@@ -44,6 +44,15 @@ function noiChung(cum, laChung) {
   for (const n of noi) con = con.split(` ${n} `).join(' ');
   return con.trim().split(/\s+/).filter(Boolean).every((w) => TU_CANH_QUAN.has(w) || laChung(w)) ? noi : [];
 }
+/**
+ * Cảnh phim tư liệu ở Wikimedia: "archival footage city street 1920s" → { cum: 'city street', tu: 1920, den: 1929 }; không ghi thập niên
+ * thì nhận phim quay 1888–1969. Chữ "archival footage…" không có trong tên file nên bỏ khi tìm.
+ */
+function tuLieu(cum) {
+  const c = chuan(cum), m = c.match(/ (1[89]\d)(\d)(s?) /);
+  const con = c.replace(/ (archival|archive|newsreel|silent|old|vintage|historical|historic|documentary|film|films|reel|footage|black and white|1[89]\d\ds?)(?= )/g, ' ').replace(/\s+/g, ' ').trim();
+  return { cum: con, tu: m ? (m[3] ? +`${m[1]}0` : +`${m[1]}${m[2]}` - 5) : 1888, den: m ? (m[3] ? +`${m[1]}9` : +`${m[1]}${m[2]}` + 5) : 1969 };
+}
 const TEN_CHU_DE = { vuTru: 'cảnh vũ trụ', tuLieu: 'phim tư liệu', diaDanh: 'địa danh thật', thuong: '' };
 
 // ── Clip kho lưu trữ (Wikimedia, NASA) hay là tin tức, bài giảng, sự kiện — không phải cảnh nền ──
@@ -76,6 +85,7 @@ function chuanCoverr(json) {
 }
 
 // ── Wikimedia Commons ──────────────────────────────────────────────────────
+const RONG_PHIM_CU = 900;
 const WIKI_TOI_DA_GIAY = 600;      // phim tư liệu
 const WIKI_NGAN_GIAY = 180;        // cảnh khác: phim dài hơn thường là phóng sự có người dẫn
 /** Chỉ nhận Public domain / CC0 không kèm hạn chế (quyền nhân thân, nhãn hiệu…). */
@@ -96,20 +106,24 @@ function chuanWikimedia(json, rong, chonTep) {
     if (!v) return null;
     const em = v.extmetadata || {}, giayPhep = giayPhepTuDo(em);
     const w = +v.width || 0, h = +v.height || 0, giay = +v.duration || 0;
-    // Bản dùng được: rộng thật ≥ 1200 (phim cũ 4:3 sẽ được cắt về 16:9), không quá dài (phải tải cả file mới cắt được).
-    if (!giayPhep || w < 1200 || !h || w < h * 1.3 || giay < 2 || giay > WIKI_TOI_DA_GIAY) return null;
-    const teps = (v.derivatives || []).filter((d) => /^video\/(webm|mp4)/i.test(d.type || '') && /\.(webm|mp4)(\?|$)/i.test(d.src || '') && +d.width >= 1200)
+    const ten = String(p.title || '').replace(/^File:/, '').replace(/\.\w{3,4}$/, '');
+    const dmTho = p.categories ? p.categories.map((c) => String(c.title || '').replace(/^[^:]+:/, '')) : String((em.Categories || {}).value || '').split('|');
+    // Năm quay (tên file / danh mục "Videos of 1897", "1903 films") — để nhận ra phim tư liệu.
+    const nam = +((`${ten} ${dmTho.join(' ')}`.match(/(?:^|[^\d])(18[89]\d|19[0-6]\d)(?!\d)/) || [])[1] || 0);
+    const hep = nam ? RONG_PHIM_CU : 1200;   // phim cũ quét cỡ nhỏ vẫn nhận
+    // Bản dùng được: đủ rộng (phim 4:3 sẽ được cắt về 16:9), không quá dài (phải tải cả file mới cắt được).
+    if (!giayPhep || w < hep || !h || w < h * 1.3 || giay < 2 || giay > WIKI_TOI_DA_GIAY) return null;
+    const teps = (v.derivatives || []).filter((d) => /^video\/(webm|mp4)/i.test(d.type || '') && /\.(webm|mp4)(\?|$)/i.test(d.src || '') && +d.width >= hep)
       .map((d) => ({ url: d.src, w: +d.width, h: +d.height }));
     if (/webm|ogg|mp4/i.test(v.mime || '') && v.url && !teps.some((t) => t.w >= w)) teps.push({ url: v.url, w, h });
     const tep = chonTep(teps, rong);
     if (!tep) return null;
-    const ten = String(p.title || '').replace(/^File:/, '').replace(/\.\w{3,4}$/, '');
     // Danh mục hiển thị của trang file (clshow=!hidden); không có thì lấy danh sách gộp trong extmetadata. Bỏ danh mục bảo trì.
-    const dm = (p.categories ? p.categories.map((c) => String(c.title || '').replace(/^[^:]+:/, '')) : String((em.Categories || {}).value || '').split('|')).filter((c) => c && !DM_BAO_TRI.test(c.trim()));
+    const dm = dmTho.filter((c) => c && !DM_BAO_TRI.test(c.trim()));
     return {
       id: `wikimedia-${p.pageid}`, nguon: 'wikimedia', w, h, giay, trang: v.descriptionurl || `https://commons.wikimedia.org/?curid=${p.pageid}`,
       tacGia: boThe((em.Artist || {}).value).slice(0, 80), tacGiaUrl: '', anh: v.thumburl || '', tieuDe: ten,
-      chu: chuan(`${ten} ${dm.join(' ')}`).trim(), giayPhep, canCat: true, tep
+      chu: chuan(`${ten} ${dm.join(' ')}`).trim(), giayPhep, nam, canCat: true, tep
     };
   }).filter(Boolean);
 }
@@ -170,4 +184,4 @@ function chuGhiCong(clips) {
   return dong.join('\n');
 }
 
-module.exports = { chuDe, noiChung, TEN_CHU_DE, TU_KHO, TU_KHO_WIKI, TU_KHO_NASA, chuanCoverr, chuanWikimedia, giayPhepTuDo, chuanNasa, tepNasa, docGiay, chuGhiCong, NASA_TOI_DA_GIAY, WIKI_TOI_DA_GIAY, WIKI_NGAN_GIAY };
+module.exports = { chuDe, noiChung, tuLieu, RONG_PHIM_CU, TEN_CHU_DE, TU_KHO, TU_KHO_WIKI, TU_KHO_NASA, chuanCoverr, chuanWikimedia, giayPhepTuDo, chuanNasa, tepNasa, docGiay, chuGhiCong, NASA_TOI_DA_GIAY, WIKI_TOI_DA_GIAY, WIKI_NGAN_GIAY };

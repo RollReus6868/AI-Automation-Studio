@@ -593,7 +593,7 @@ class QuanLyFootage {
       headers = { 'x-api-key': c.coverrKey };
     } else if (nguon === 'wikimedia') {   // haslicense:unrestricted = Public domain / CC0 (vẫn kiểm lại từng file)
       url = `${this.goc.wikimedia}/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrnamespace: '6', gsrlimit: '40',
-        ...(trang > 1 ? { gsroffset: String((trang - 1) * 40) } : {}), gsrsearch: `filetype:video haslicense:unrestricted ${this.noiWiki(tuKhoa).join(' ') || cauTim(tuKhoa)}`, prop: 'videoinfo|categories', clshow: '!hidden', cllimit: '500',
+        ...(trang > 1 ? { gsroffset: String((trang - 1) * 40) } : {}), gsrsearch: `filetype:video haslicense:unrestricted ${this.noiWiki(tuKhoa).join(' ') || cauTim(N.chuDe([tuKhoa]) === 'tuLieu' ? N.tuLieu(tuKhoa).cum || tuKhoa : tuKhoa)}`, prop: 'videoinfo|categories', clshow: '!hidden', cllimit: '500',
         viprop: 'url|size|mime|extmetadata|derivatives', viurlwidth: '320', viextmetadatafilter: 'LicenseShortName|License|Restrictions|Artist|Categories' })}`;
       headers = this.headerWiki();
     } else if (nguon === 'nasa') {
@@ -707,10 +707,14 @@ class QuanLyFootage {
             if (ganDay && ganDay.size) {
               for (const c of kq) if (ganDay.has(c.id) && !(daDung && daDung.has(c.id)) && doKhop(c, x.tuKhoa[k]).dat) trungGan.set(c.id, ganDay.get(c.id));
             }
-            if (n === 'wikimedia' && cd !== 'tuLieu') kq = kq.filter((c) => c.giay <= N.WIKI_NGAN_GIAY);
+            let cumKhop = x.tuKhoa[k];
+            if (n === 'wikimedia') {
+              const tl = N.chuDe([cumKhop]) === 'tuLieu' && N.tuLieu(cumKhop);   // cụm phim tư liệu: chỉ nhận phim quay đúng thời đó
+              if (tl) { cumKhop = tl.cum || cumKhop; kq = kq.filter((c) => c.nam >= tl.tu && c.nam <= tl.den); } else kq = kq.filter((c) => c.giay <= N.WIKI_NGAN_GIAY);
+            }
             const xep = xepUngVien(kq, { giay: x.giay, tranh: [...tranh, ...tranhKho(n)], rong: this.caiDat.rong, daDung: chan });
             xep.forEach((c, thu) => {
-              const kh = doKhop(c, x.tuKhoa[k]);
+              const kh = doKhop(c, cumKhop);
               if (!kh.dat && n === 'wikimedia') { const noi = this.noiWiki(x.tuKhoa[k]); kh.dat = noi.length > 0 && noi.every((t) => ` ${c.chu} `.includes(` ${t} `)); }
               if (!kh.dat) { lac++; return; }
               const cu = gom.get(c.id);
@@ -772,12 +776,12 @@ class QuanLyFootage {
     if (c.canCat) {   // Wikimedia / NASA: tải phim gốc, cắt một đoạn liền thành MP4 không tiếng
       if (!this.o.taiVeCat) throw new Error('bản này chưa có bộ cắt phim');
       const urls = c.nguon === 'nasa' && !url ? (await this.fileNasa(c, x.giay)).urls : [url];
-      const r = await this.o.taiVeCat({ urls, headers: c.nguon === 'wikimedia' ? this.headerWiki() : {}, tep, giay: x.giay, rong: this.caiDat.rong, dung: () => this.dung });
+      const r = await this.o.taiVeCat({ urls, headers: c.nguon === 'wikimedia' ? this.headerWiki() : {}, tep, hep: c.nam ? N.RONG_PHIM_CU : 1200, giay: x.giay, rong: this.caiDat.rong, dung: () => this.dung });
       byte = r.byte; w = r.w; h = r.h; giay = r.giay; url = r.url;
       cat = ` · cắt ${r.giay}s từ giây ${r.tu}`;
     } else byte = await this.o.taiVe(c.tep.url, tep);
     x.clip = { id: c.id, nguon: c.nguon, trang: c.trang, tacGia: c.tacGia, tacGiaUrl: c.tacGiaUrl, anh: c.anh, giay, w, h, byte, url,
-      chu: String(c.chu || '').slice(0, 240), ...(c.canCat ? { canCat: true } : {}), ...(c.giayPhep ? { giayPhep: c.giayPhep } : {}), ...(c.tieuDe ? { tieuDe: String(c.tieuDe).slice(0, 160) } : {}) };
+      chu: String(c.chu || '').slice(0, 240), ...(c.canCat ? { canCat: true, ...(c.nam ? { nam: c.nam } : {}) } : {}), ...(c.giayPhep ? { giayPhep: c.giayPhep } : {}), ...(c.tieuDe ? { tieuDe: String(c.tieuDe).slice(0, 160) } : {}) };
     x.tepRa = tep; x.trangThai = 'xong'; x.loi = '';
     this.ghiNguon(d);
     this.luu(d);
