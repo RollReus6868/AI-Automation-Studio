@@ -2189,7 +2189,7 @@
     $('#nutXoaLog').onclick = () => { U.log = []; api.call('xoaNhatKy'); $('#dongCuoi').textContent = ''; veLog(); };
   }
 
-  // ── Footage (1.6.0): stock video cho cảnh qua API Pexels / Pixabay (src/main/footage.js) ─────────────
+  // ── Footage (1.6.0): stock video cho cảnh qua API chính thức của từng trang (src/main/footage.js) ─────────────
   const TT_FOOTAGE = { cho: 'Chờ', tim: 'Đang tìm…', tai: 'Đang tải…', xong: 'Đã có', loi: 'Lỗi', bo: 'Đã bỏ' };
   const giayDep = (s) => `${Math.round((+s || 0) * 10) / 10}s`;
   /** Ô khoá / cỡ / công tắc: nạp từ trạng thái khi vào trang (không ghi đè lúc đang gõ). */
@@ -2197,9 +2197,12 @@
     const f = S && S.footage;
     if (!f) return;
     const c = f.caiDat;
-    $('#ftPexels').value = ''; $('#ftPixabay').value = '';
+    $('#ftPexels').value = ''; $('#ftPixabay').value = ''; $('#ftCoverr').value = '';
     $('#ftPexels').placeholder = c.coPexels ? `Đã có khoá …${c.pexelsDuoi} — dán khoá mới để đổi` : 'Dán khoá API Pexels';
     $('#ftPixabay').placeholder = c.coPixabay ? `Đã có khoá …${c.pixabayDuoi} — dán khoá mới để đổi` : 'Dán khoá API Pixabay';
+    $('#ftCoverr').placeholder = c.coCoverr ? `Đã có khoá …${c.coverrDuoi} — dán khoá mới để đổi` : 'Dán khoá API Coverr';
+    $('#ftWikimedia').checked = c.dungWikimedia !== false;
+    $('#ftNasa').checked = c.dungNasa !== false;
     $('#ftRong').value = String(c.rong);
     $('#ftBoQua').checked = !!c.boQuaDaCo;
     $('#ftHienDai').checked = c.boHienDai !== false;
@@ -2213,6 +2216,7 @@
     const c = f.caiDat, d = f.ds;
     $('#ftPexelsGhi').textContent = c.coPexels ? `✓ Đã lưu khoá (…${c.pexelsDuoi}).` : 'Chưa có khoá.';
     $('#ftPixabayGhi').textContent = c.coPixabay ? `✓ Đã lưu khoá (…${c.pixabayDuoi}).` : 'Chưa có khoá.';
+    $('#ftCoverrGhi').textContent = c.coCoverr ? `✓ Đã lưu khoá (…${c.coverrDuoi}).` : 'Chưa có khoá.';
     const ls = f.lichSu || {};
     $('#ftLichSuGhi').textContent = !ls.cachDuAn ? 'Đang tắt.' : ls.soClip ? `Đang tránh ${ls.soClip} clip của ${ls.soDuAn} dự án gần nhất.` : 'Chưa có clip nào của dự án khác.';
     $('#ftTenDs').textContent = d ? ` — ${d.ten} (${d.canh.length} cảnh)${d.duAnTen ? ` · dự án ${d.duAnTen}` : ''}` : '';
@@ -2236,6 +2240,7 @@
       `<span>Đã có <b>${dem('xong')}</b>/${d.canh.length}</span>` +
       (dem('loi') ? `<span class="do">Lỗi ${dem('loi')}</span>` : '') + (dem('bo') ? `<span>Đã bỏ ${dem('bo')}</span>` : '') +
       (coFile.length ? `<span class="ft-so" title="Dán vào nút Chọn số ở trang Tạo video để dừng / bỏ video AI của các cảnh này">Cảnh dùng footage: <code>${esc(window.HD_CHUOI_SO ? window.HD_CHUOI_SO(coFile) : coFile.join(', '))}</code> <button class="nut-vien nho" data-ft="chepSo">${ic('copy')}Chép số</button></span>` : '') +
+      (f.ghiCong ? `<button class="nut-vien nho" data-ft="ghiCong" title="${esc(`Dán vào mô tả video YouTube:\n${f.ghiCong}`)}">${ic('copy')}Chép ghi nguồn</button>` : '') +
       ((d.loiDoc || []).length ? `<span class="mo" title="${esc(d.loiDoc.join('\n'))}">${d.loiDoc.length} dòng trong file bị bỏ qua (rê chuột để xem)</span>` : ''));
     datHtml($('#ftBang'), d.canh.map((x) => {
       const k = x.clip;
@@ -2258,7 +2263,7 @@
         `<div class="ft-k">${clip}</div><div class="ft-nut">${nut}</div></div>`;
     }).join(''));
   }
-  const TEN_NGUON_FT = { pexels: 'Pexels', pixabay: 'Pixabay', storyblocks: 'Storyblocks' };
+  const TEN_NGUON_FT = { pexels: 'Pexels', pixabay: 'Pixabay', coverr: 'Coverr', wikimedia: 'Wikimedia', nasa: 'NASA', mixkit: 'Mixkit', storyblocks: 'Storyblocks' };
   /** 1.6.6: khung Tải tay — cảnh đang chờ bạn tải, từ khoá, tiến độ file đang tải. */
   function veTay(f) {
     const t = f.tay || {}, d = f.ds;
@@ -2267,7 +2272,7 @@
     if (t.bat && document.activeElement !== $('#ftTayTrang')) $('#ftTayTrang').value = t.trang || 'pexels';
     else if (!t.bat && veTay.bat) $('#ftTayTrang').value = (f.caiDat && f.caiDat.tayTrang) || 'pexels';   // vừa đóng: về trang đã chọn
     veTay.bat = !!t.bat;
-    // 1.9.1: hai nút Pexels — tải tay lại cảnh lỗi / toàn bộ.
+    // 1.9.1: hai nút Pexels / Mixkit — tải tay lại cảnh lỗi / toàn bộ.
     const soLoi = d ? d.canh.filter((x) => x.trangThai === 'loi').length : 0;
     const soTatCa = d ? d.canh.filter((x) => x.trangThai !== 'bo').length : 0;
     $('#ftTayLoi').disabled = !d || !!f.dangChay || !soLoi;
@@ -2296,9 +2301,10 @@
   }
   function ganFootage() {
     $('#ftLuuKhoa').onclick = async () => {
-      const m = { rong: +$('#ftRong').value, boQuaDaCo: $('#ftBoQua').checked, boHienDai: $('#ftHienDai').checked, cachDuAn: +$('#ftCachDuAn').value };
+      const m = { rong: +$('#ftRong').value, boQuaDaCo: $('#ftBoQua').checked, boHienDai: $('#ftHienDai').checked, dungWikimedia: $('#ftWikimedia').checked, dungNasa: $('#ftNasa').checked, cachDuAn: +$('#ftCachDuAn').value };
       if ($('#ftPexels').value.trim()) m.pexelsKey = $('#ftPexels').value.trim();
       if ($('#ftPixabay').value.trim()) m.pixabayKey = $('#ftPixabay').value.trim();
+      if ($('#ftCoverr').value.trim()) m.coverrKey = $('#ftCoverr').value.trim();
       const r = await api.call('footageDatCaiDat', m);
       if (r && r.ok) { S.footage.caiDat = r.caiDat; napFootage(); toast('Đã lưu khoá và cài đặt footage'); } else toast(`Lưu lỗi: ${(r && r.loi) || '?'}`, true);
     };
@@ -2332,13 +2338,14 @@
     };
     $('#ftTayMo').onclick = () => goiTay('footageTayMo', { trang: $('#ftTayTrang').value });
     $('#ftTayTrang').onchange = () => { const t = S.footage && S.footage.tay; if (t && t.bat) goiTay('footageTayMo', { trang: $('#ftTayTrang').value, so: t.so == null ? undefined : t.so }); };
-    $('#ftTayLoi').onclick = () => goiTay('footageTayMo', { cheDo: 'loi' });   // 1.9.1
+    $('#ftTayLoi').onclick = () => goiTay('footageTayMo', { cheDo: 'loi', trang: $('#ftTayCheDoTrang').value });   // 1.9.1
     $('#ftTayTatCa').onclick = async () => {
       const d = S.footage && S.footage.ds;
       if (!d) return;
       const so = d.canh.filter((x) => x.trangThai !== 'bo').length, coClip = d.canh.filter((x) => x.trangThai === 'xong').length;
-      if (!await xacNhan(`Tải tay toàn bộ ${so} cảnh trên Pexels?`, `App mở lần lượt trang tìm Pexels của từng cảnh (cảnh đã Bỏ thì không). Mỗi cảnh bạn chọn clip và tự bấm Download, app lưu thành số cảnh rồi mở cảnh kế.${coClip ? ` ${coClip} cảnh đã có clip: clip cũ chỉ chuyển vào thư mục _bo khi bạn tải clip mới — muốn giữ cảnh nào thì bấm Bỏ qua cảnh.` : ''}`, 'Bắt đầu')) return;
-      goiTay('footageTayMo', { cheDo: 'tatCa' });
+      const tenTrang = TEN_NGUON_FT[$('#ftTayCheDoTrang').value] || 'Pexels';
+      if (!await xacNhan(`Tải tay toàn bộ ${so} cảnh trên ${tenTrang}?`, `App mở lần lượt trang tìm ${tenTrang} của từng cảnh (cảnh đã Bỏ thì không). Mỗi cảnh bạn chọn clip và tự bấm Download, app lưu thành số cảnh rồi mở cảnh kế.${coClip ? ` ${coClip} cảnh đã có clip: clip cũ chỉ chuyển vào thư mục _bo khi bạn tải clip mới — muốn giữ cảnh nào thì bấm Bỏ qua cảnh.` : ''}`, 'Bắt đầu')) return;
+      goiTay('footageTayMo', { cheDo: 'tatCa', trang: $('#ftTayCheDoTrang').value });
     };
     $('#ftTayTuKhoa').onclick = () => goiTay('footageTayTuKhoa');
     $('#ftTayBoQua').onclick = () => goiTay('footageTayBoQua');
@@ -2362,6 +2369,11 @@
       if (!b || b.disabled) return;
       const so = +b.dataset.so;
       if (b.dataset.ft === 'xem') { api.call('moLink', { url: b.dataset.url }); return; }
+      if (b.dataset.ft === 'ghiCong') {
+        await navigator.clipboard.writeText(S.footage.ghiCong || '');
+        toast('Đã chép phần ghi nguồn — dán vào mô tả video');
+        return;
+      }
       if (b.dataset.ft === 'chepSo') {
         const d = S.footage.ds;
         await navigator.clipboard.writeText(window.HD_CHUOI_SO(d.canh.filter((x) => x.trangThai === 'xong').map((x) => x.so)));

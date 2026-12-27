@@ -32,7 +32,8 @@ const { chepLenDrive, timThuMucDrive, thuMucDich, tenThuMucDuAn } = require('./s
 const { DriveWeb } = require('./src/main/drive-web');
 const { ensureDebugger } = require('./src/flow/main/paste');
 const DD = require('./src/main/don-dep');   // 1.4.12 dọn dữ liệu thừa (khác donDep = dọn chat / dự án Flow)
-const { QuanLyFootage } = require('./src/main/footage');   // 1.6.0 tải footage Pexels / Pixabay theo cảnh
+const { QuanLyFootage } = require('./src/main/footage');   // 1.6.0 tải footage theo cảnh (Pexels, Pixabay; 1.10.0: Coverr, Wikimedia, NASA)
+const { taiVaCat } = require('./src/main/footage-cat');    // 1.10.0 cắt phim Wikimedia / NASA thành MP4
 const { QuanLyMotion, taoTienTrinhCon } = require('./src/main/motion');   // 1.7.0 video motion graphic theo cảnh (Remotion)
 const { QuanLyDashboard } = require('./src/main/dashboard');   // 1.8.0 Dashboard: chạy cả quy trình của một dự án tổng
 const { QuanLyAmThanh } = require('./src/main/am-thanh');   // 1.9.0 tải hiệu ứng âm thanh theo _am_thanh.xlsx (Freesound / ElevenLabs)
@@ -843,8 +844,9 @@ function thuMucVideosDuAn(duAnId) {
  * (asarUnpack trong package.json) vì Chrome và tiến trình compositor không đọc được bên trong app.asar.
  */
 const ngoaiAsar = (p) => String(p).replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
-function thuMucCompositor() {
-  if (!app.isPackaged) return null;
+function thuMucCompositor() { return app.isPackaged ? thuMucFfmpeg() : null; }
+/** 1.10.0: thư mục có ffmpeg / ffprobe đi kèm Remotion (cả khi chạy từ nguồn) — cắt phim Wikimedia / NASA thành MP4. */
+function thuMucFfmpeg() {
   const ten = { win32: 'compositor-win32-x64-msvc', darwin: process.arch === 'arm64' ? 'compositor-darwin-arm64' : 'compositor-darwin-x64', linux: 'compositor-linux-x64-gnu' }[process.platform];
   if (!ten) return null;
   try { return ngoaiAsar(path.dirname(require.resolve(`@remotion/${ten}/package.json`))); } catch (_) { return null; }
@@ -872,6 +874,9 @@ async function taiFootageVe(url, tep) {
   await fs.promises.rename(tam, tep);
   return buf.length;
 }
+
+/** 1.10.0: tải phim Wikimedia / NASA rồi cắt một đoạn thành MP4 (src/main/footage-cat.js). */
+const taiFootageCat = (o) => taiVaCat({ fetch: (u, x) => net.fetch(u, x), thuMucFf: thuMucFfmpeg(), ...o });
 
 /**
  * 1.6.6 — Tải tay footage: cửa sổ HIỆN của trang stock (phiên riêng persist:stock-<trang>, user agent mặc định của app,
@@ -1619,16 +1624,19 @@ app.whenReady().then(() => {
   // chính) — gom ghi mỗi 1,5 s thay vì 0,25 s. Thoát app vẫn ghi nốt (store.close()).
   store = new Store(path.join(app.getPath('userData'), 'du-lieu.json'), (m) => log('warning', m), { nhipMs: 1500 });
   taiKhoan = new QuanLyTaiKhoan(store, log);
-  // 1.6.0: tải footage theo cảnh qua API Pexels / Pixabay (FOOTAGE_*_URL: máy chủ giả của bài kiểm).
+  // 1.6.0: tải footage theo cảnh qua API chính thức của từng trang (FOOTAGE_*_URL: máy chủ giả của bài kiểm).
   footage = new QuanLyFootage({
     store, log, bao: () => baoTrangThai(),
     fetch: (u, o) => net.fetch(u, o),
     taiVe: taiFootageVe,
+    taiVeCat: taiFootageCat,   // 1.10.0
+    uaWiki: `AIAutomationStudio/${pkg.version} (https://github.com/RollReus6868/AI-Automation-Studio)`,
     thuMucGoc: thuMucChanDoan(''),
     thuMucDuAn: thuMucVideosDuAn,   // 1.6.5
     tay: { mo: moCuaSoTay, dong: dongCuaSoTay },   // 1.6.6
     mauTay: process.env.FOOTAGE_TAY_URL || '',     // bài kiểm: trang stock giả
-    goc: { pexels: process.env.FOOTAGE_PEXELS_URL || undefined, pixabay: process.env.FOOTAGE_PIXABAY_URL || undefined }
+    goc: { pexels: process.env.FOOTAGE_PEXELS_URL || undefined, pixabay: process.env.FOOTAGE_PIXABAY_URL || undefined,
+      coverr: process.env.FOOTAGE_COVERR_URL || undefined, wikimedia: process.env.FOOTAGE_WIKIMEDIA_URL || undefined, nasa: process.env.FOOTAGE_NASA_URL || undefined }
   });
   // 1.9.0: hiệu ứng âm thanh theo _am_thanh.xlsx qua API Freesound / ElevenLabs (AM_*_URL: máy chủ giả của bài kiểm).
   amThanh = new QuanLyAmThanh({

@@ -11,34 +11,46 @@
 //  KHÔNG tải Storyblocks hay trang trả phí nào bằng máy: điều khoản của họ cấm script tải hàng loạt.
 //  1.6.6 "Tải tay": app chỉ mở trang tìm (Pexels / Pixabay / Storyblocks) đúng từ khoá của cảnh trong cửa sổ HIỆN,
 //  bạn tự đăng nhập, tự chọn và tự bấm Download; app chỉ đặt tên + nơi lưu file bạn vừa tải rồi chuyển sang cảnh kế.
+//  1.10.0: thêm nguồn Coverr (khoá miễn phí), Wikimedia Commons, NASA (footage-nguon.js) — cảnh hỏi trang nào tuỳ chủ đề của từ
+//  khoá, xếp chung theo độ khớp; tải ở một trang hỏng thì tự sang clip của trang khác. Phim Wikimedia / NASA được cắt một đoạn
+//  liền thành MP4 (footage-cat.js). Tải tay thêm trang Mixkit (Mixkit cấm tải bằng máy → bạn tự bấm Download).
 //  Phần logic chọn clip ở đây thuần (không Electron) để kiểm bằng node; mạng / file truyền vào.
 // ============================================================================
 
 const fs = require('fs');
 const path = require('path');
 const { docXlsx, docCsv } = require('./doc-xlsx');
+const N = require('./footage-nguon');
 
-const NGUON = ['pexels', 'pixabay'];
-const TEN_NGUON = { pexels: 'Pexels', pixabay: 'Pixabay', storyblocks: 'Storyblocks' };
-const FOOTAGE_MAC_DINH = { pexelsKey: '', pixabayKey: '', rong: 1920, boQuaDaCo: true, mauTen: '{canh}', boHienDai: true, tayTrang: 'pexels', cachDuAn: 7 };
+const NGUON = ['pexels', 'pixabay', 'coverr', 'wikimedia', 'nasa'];
+const TEN_NGUON = { pexels: 'Pexels', pixabay: 'Pixabay', coverr: 'Coverr', wikimedia: 'Wikimedia Commons', nasa: 'NASA', storyblocks: 'Storyblocks', mixkit: 'Mixkit' };
+const FOOTAGE_MAC_DINH = { pexelsKey: '', pixabayKey: '', coverrKey: '', dungWikimedia: true, dungNasa: true, rong: 1920, boQuaDaCo: true, mauTen: '{canh}', boHienDai: true, tayTrang: 'pexels', cachDuAn: 7 };
 
 // ── 1.6.6 Tải tay: trang tìm video của từng trang (chỉ mở trang, không đọc / bấm gì trên trang) ──
 const slugTim = (q) => String(q || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 const TRANG_TAY = {
   pexels: { ten: 'Pexels', tim: (q) => `https://www.pexels.com/search/videos/${encodeURIComponent(q)}/?orientation=landscape` },
   pixabay: { ten: 'Pixabay', tim: (q) => `https://pixabay.com/videos/search/${encodeURIComponent(q)}/` },
+  // 1.10.0: Mixkit chỉ có trang theo thẻ (/free-stock-video/<thẻ>/), cụm dài không ra kết quả → rút còn hai từ chính (đo 27/12/2026).
+  mixkit: { ten: 'Mixkit', tim: (q) => `https://mixkit.co/free-stock-video/${slugTim(rutMixkit(q))}/` },
   // Dạng địa chỉ tìm của Storyblocks chưa đo trên trang thật — trang không mở đúng thì bấm "Chép từ khoá" rồi dán vào ô tìm.
   storyblocks: { ten: 'Storyblocks', tim: (q) => `https://www.storyblocks.com/video/search/${slugTim(q)}` }
 };
-// ── 1.9.1 Chế độ Tải tay: cảnh nào được mở lần lượt. 'loi' / 'tatCa' chỉ mở Pexels (Pixabay vẫn tải bằng API như cũ). ──
+/** "desert dunes aerial" → "desert dunes" (hai từ chính đầu tiên; cụm toàn từ chung thì hai từ đầu). */
+function rutMixkit(q) {
+  const tu = tachTu(q), chinh = tu.filter((w) => !TU_CHUNG.has(w));
+  return (chinh.length ? chinh : tu).slice(0, 2).join(' ') || String(q || '');
+}
+// ── 1.9.1 Chế độ Tải tay: cảnh nào được mở lần lượt. 'loi' / 'tatCa' mở Pexels hoặc Mixkit (1.10.0) — Pixabay… vẫn tải bằng API. ──
+const TRANG_CHE_DO = ['pexels', 'mixkit'];
 const CHE_DO_TAY = {
-  thieu: { ten: 'cảnh còn thiếu', chiPexels: false },   // Chờ + Lỗi (như trước 1.9.1)
-  loi: { ten: 'lại cảnh lỗi', chiPexels: true },         // chỉ cảnh Lỗi
-  tatCa: { ten: 'toàn bộ', chiPexels: true }             // mọi cảnh trừ cảnh đã Bỏ, kể cả cảnh đã có clip (clip cũ vào _bo khi tải)
+  thieu: { ten: 'cảnh còn thiếu', chiTrang: false },   // Chờ + Lỗi (như trước 1.9.1)
+  loi: { ten: 'lại cảnh lỗi', chiTrang: true },         // chỉ cảnh Lỗi
+  tatCa: { ten: 'toàn bộ', chiTrang: true }             // mọi cảnh trừ cảnh đã Bỏ, kể cả cảnh đã có clip (clip cũ vào _bo khi tải)
 };
 // ── 1.8.1 Không dùng lại clip của các dự án gần đây ──
 const GIU_LICH_SU = 60;   // số danh sách footage nhớ trong lịch sử clip đã dùng
-const laIdThat = (id) => /^(pexels|pixabay|storyblocks)-./.test(String(id || ''));
+const laIdThat = (id) => /^(pexels|pixabay|coverr|wikimedia|nasa|mixkit|storyblocks)-./.test(String(id || ''));
 /** Mã clip từ địa chỉ trang clip: pexels.com/(vi-vn/)video/<tên>-123/ → pexels-123; pixabay.com/(vi/)videos/<tên>-123/ → pixabay-123. */
 function idTuTrang(url) {
   const u = String(url || '');
@@ -48,6 +60,8 @@ function idTuTrang(url) {
   if (m) return `pixabay-${m[1]}`;
   m = u.match(/storyblocks\.com\/video\/stock\/([^/?#]+)/i);
   if (m) return `storyblocks-${m[1].toLowerCase()}`;
+  m = u.match(/mixkit\.co\/free-stock-video\/[^/?#]*-(\d+)\/?(?:[?#]|$)/i);
+  if (m) return `mixkit-${m[1]}`;
   return '';
 }
 /** Mã clip từ địa chỉ / tên file tải về (khi bấm Download ngay ở trang tìm, không mở trang clip). Chưa đo trên trang thật. */
@@ -58,6 +72,9 @@ function idTuTai(urlTai, tenGoc, trang) {
   m = u.match(/cdn\.pixabay\.com\/video\/\d{4}\/\d\d\/\d\d\/(\d+)-/i) || u.match(/pixabay\.com\/videos\/download\/video-(\d+)_/i) ||
     (trang === 'pixabay' && (t.match(/^(\d+)-\d+_(?:large|medium|small|tiny)\./i) || t.match(/^video-(\d+)_/i)));
   if (m) return `pixabay-${m[1]}`;
+  m = u.match(/assets\.mixkit\.co\/videos\/(\d+)\//i) || u.match(/assets\.mixkit\.co\/videos\/download\/mixkit-[^/?#]*?-(\d{2,})[-.]/i) ||
+    (trang === 'mixkit' && t.match(/^mixkit-.*?-(\d{2,})[-.]/i));
+  if (m) return `mixkit-${m[1]}`;
   return '';
 }
 // ── 1.8.1 Đa dạng footage trong một video ──
@@ -100,6 +117,8 @@ function urlTimTay(trang, cau, mau) {
 }
 const CHO_GIUA_LAN_GOI_MS = 1200;      // giãn lượt gọi API (Pexels mặc định 200 lượt/giờ)
 const GIU_TIM_MS = 24 * 3600 * 1000;
+const TAI_TOI_DA = 6;                   // 1.10.0: số clip thử tải cho một cảnh trước khi báo Lỗi
+const NGHI_NGUON_SAU = 3;               // trang tải hỏng liền nhau từng này lần → xếp sau trang khác tới hết lượt
 const GIU_UNG_VIEN = 8;                 // số clip dự phòng giữ cho mỗi cảnh (nút Đổi clip)   // Pixabay yêu cầu giữ kết quả tìm 24 giờ (dùng chung cho cả hai)
 
 // ── Đọc danh sách cảnh ─────────────────────────────────────────────────────
@@ -118,7 +137,7 @@ const tachCum = (s) => String(s || '').split(/[;|\n\r]+/).map((x) => x.trim()).f
 
 /**
  * Hàng (dòng đầu là tiêu đề) → { ds, loi }. Mỗi phần tử ds:
- * { canh: '0047', so: 47, nguon: 'auto'|'pexels'|'pixabay', tuKhoa: [..], giay: 7, tranh: [..], ghiChu }
+ * { canh: '0047', so: 47, nguon: 'auto'|'pexels'|'pixabay'|'coverr'|'wikimedia'|'nasa', tuKhoa: [..], giay: 7, tranh: [..], ghiChu }
  */
 function docHang(hang) {
   const loi = [];
@@ -288,7 +307,7 @@ function xepUngVien(ds, o = {}) {
       let diem = i;
       if (can && c.giay) {
         if (c.giay < can) diem += 15;
-        else if (c.giay > can * 2.5) diem += Math.min(30, (c.giay / can - 2.5) * 6);
+        else if (c.giay > can * 2.5 && !c.canCat) diem += Math.min(30, (c.giay / can - 2.5) * 6);
       }
       if (c.tep.w < Math.min(rong, 1920)) diem += c.tep.w < 1280 ? 40 : 20;
       return { c, diem };
@@ -317,6 +336,15 @@ function chuoiSo(ds) {
   return ra.join(', ');
 }
 
+/** Số clip khớp theo trang: { pexels: 12, nasa: 3 }. */
+function demNguon(ds) { const m = {}; for (const c of ds) m[c.nguon] = (m[c.nguon] || 0) + 1; return m; }
+/** 1.10.0: GIU_UNG_VIEN clip đầu + clip đứng đầu của mỗi trang chưa có mặt (để trang này tải hỏng còn trang khác). */
+function giuUngVien(ds) {
+  const ra = ds.slice(0, GIU_UNG_VIEN), co = new Set(ra.map((c) => c.nguon));
+  for (const c of ds.slice(GIU_UNG_VIEN)) if (!co.has(c.nguon)) { co.add(c.nguon); ra.push(c); }
+  return ra;
+}
+
 /** Bản gọn của danh sách để nhớ theo file (bỏ ứng viên — Đổi clip sẽ tìm lại). */
 const gon = (d) => ({ ...d, luuLuc: Date.now(), canh: d.canh.map(({ ungVien, ...x }) => ({ ...x, viTri: -1 })) });
 
@@ -328,7 +356,9 @@ const gon = (d) => ({ ...d, luuLuc: Date.now(), canh: d.canh.map(({ ungVien, ...
  * @param o.log       (muc, chu)
  * @param o.bao       () → báo giao diện vẽ lại
  * @param o.thuMucGoc thư mục mặc định (Tài liệu/AI Automation Studio)
- * @param o.goc       { pexels, pixabay } địa chỉ API (bài kiểm thay bằng máy chủ giả)
+ * @param o.taiVeCat  async ({ urls, headers, tep, giay, rong, dung }) → { byte, w, h, giay, url } (Wikimedia / NASA: tải + cắt MP4)
+ * @param o.goc       { pexels, pixabay, coverr, wikimedia, nasa } địa chỉ API (bài kiểm thay bằng máy chủ giả)
+ * @param o.uaWiki    User-Agent ghi tên app + trang liên hệ (Wikimedia yêu cầu)
  * @param o.ngu       ms → Promise (bài kiểm làm nhanh)
  */
 class QuanLyFootage {
@@ -339,13 +369,15 @@ class QuanLyFootage {
     this.bao = o.bao || (() => {});
     // 1.6.1: chỉ nhận địa chỉ có giá trị — main truyền { pixabay: undefined } khi không chạy bài kiểm, Object.assign
     // chép cả undefined đè địa chỉ thật → gọi "undefined/api/videos/…" (lỗi "Failed to parse URL" ở 1.6.0).
-    this.goc = { pexels: 'https://api.pexels.com', pixabay: 'https://pixabay.com' };
+    this.goc = { pexels: 'https://api.pexels.com', pixabay: 'https://pixabay.com',
+      coverr: 'https://api.coverr.co', wikimedia: 'https://commons.wikimedia.org', nasa: 'https://images-api.nasa.gov' };
     for (const [k, v] of Object.entries(o.goc || {})) if (typeof v === 'string' && /^https?:\/\//.test(v)) this.goc[k] = v.replace(/\/+$/, '');
     this.ngu = o.ngu || ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.dangChay = false;
     this.dung = false;
     this.luotXong = 0;   // số lượt Tải footage đã chạy xong (bài kiểm chờ theo số này)
     this.lanGoiCuoi = 0;
+    this.loiTai = {};    // 1.10.0: nguồn → số lần tải clip hỏng liền nhau trong lượt này
     this.hetLuot = {};   // nguồn → thời điểm được gọi lại (429 / hết lượt)
     this.boNho = new Map();   // khoá tìm → { luc, json }
     // 1.6.6 Tải tay: { bat, trang, so (cảnh đang chờ bạn tải), k (cụm từ khoá đang mở), boQua:Set, dangTai, xong (số clip phiên này) }
@@ -360,6 +392,9 @@ class QuanLyFootage {
     for (const k of Object.keys(FOOTAGE_MAC_DINH)) if (k in (m || {})) c[k] = m[k];
     c.pexelsKey = String(c.pexelsKey || '').trim();
     c.pixabayKey = String(c.pixabayKey || '').trim();
+    c.coverrKey = String(c.coverrKey || '').trim();
+    c.dungWikimedia = c.dungWikimedia !== false;
+    c.dungNasa = c.dungNasa !== false;
     c.rong = [1280, 1920, 3840].includes(+c.rong) ? +c.rong : 1920;
     c.boQuaDaCo = !!c.boQuaDaCo;
     c.boHienDai = c.boHienDai !== false;
@@ -444,15 +479,19 @@ class QuanLyFootage {
   /** Chữ "dự án X (dự án gần nhất / cách 3 dự án)" cho cảnh báo. */
   static chuTrung(t) { return `dự án "${t.ten}"${t.thu === 1 ? ' (dự án gần nhất)' : ` (${t.thu} dự án trước)`}`; }
 
+  /** Clip đang dùng của mọi cảnh. */
+  clipDangDung(d) { return d.canh.filter((x) => x.trangThai === 'xong' && x.clip).map((x) => x.clip); }
+
   /** Trạng thái cho giao diện — khoá API chỉ báo có / không, không gửi nguyên khoá. */
   trangThai() {
     const c = this.caiDat;
     return {
-      caiDat: { coPexels: !!c.pexelsKey, coPixabay: !!c.pixabayKey, rong: c.rong, boQuaDaCo: c.boQuaDaCo, mauTen: c.mauTen, boHienDai: c.boHienDai,
-        pexelsDuoi: c.pexelsKey.slice(-4), pixabayDuoi: c.pixabayKey.slice(-4), tayTrang: c.tayTrang, cachDuAn: c.cachDuAn },
+      caiDat: { coPexels: !!c.pexelsKey, coPixabay: !!c.pixabayKey, coCoverr: !!c.coverrKey, dungWikimedia: c.dungWikimedia, dungNasa: c.dungNasa, rong: c.rong, boQuaDaCo: c.boQuaDaCo, mauTen: c.mauTen, boHienDai: c.boHienDai,
+        pexelsDuoi: c.pexelsKey.slice(-4), pixabayDuoi: c.pixabayKey.slice(-4), coverrDuoi: c.coverrKey.slice(-4), tayTrang: c.tayTrang, cachDuAn: c.cachDuAn },
       dangChay: this.dangChay,
       tay: this.trangThaiTay(),
       lichSu: this.tomTatLichSu(),
+      ghiCong: this.ds ? N.chuGhiCong(this.clipDangDung(this.ds)) : '',   // 1.10.0: đoạn ghi nguồn dán vào mô tả video
       // Không gửi danh sách ứng viên (có thể vài nghìn mục) — giao diện chỉ cần clip đang dùng.
       ds: this.ds && { ...this.ds, canh: this.ds.canh.map(({ ungVien, ...x }) => ({ ...x, conLuaChon: Math.max(0, (ungVien || []).length - 1 - x.viTri) })) }
     };
@@ -549,13 +588,23 @@ class QuanLyFootage {
     if (nguon === 'pexels') {
       url = `${this.goc.pexels}/v1/videos/search?query=${encodeURIComponent(cauTim(tuKhoa))}&orientation=landscape&per_page=40${trang > 1 ? `&page=${trang}` : ''}`;
       headers = { Authorization: c.pexelsKey };
+    } else if (nguon === 'coverr') {   // trang đếm từ 0; mặc định chỉ clip miễn phí (gói Demo), bỏ clip dọc + clip AI
+      url = `${this.goc.coverr}/videos?query=${encodeURIComponent(cauTim(tuKhoa))}&page=${trang - 1}&page_size=40&urls=true&filter=${encodeURIComponent('is_vertical:false,-is_ai_generated:true')}`;
+      headers = { 'x-api-key': c.coverrKey };
+    } else if (nguon === 'wikimedia') {   // haslicense:unrestricted = Public domain / CC0 (vẫn kiểm lại từng file)
+      url = `${this.goc.wikimedia}/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrnamespace: '6', gsrlimit: '40',
+        ...(trang > 1 ? { gsroffset: String((trang - 1) * 40) } : {}), gsrsearch: `filetype:video haslicense:unrestricted ${cauTim(tuKhoa)}`, prop: 'videoinfo',
+        viprop: 'url|size|mime|extmetadata|derivatives', viurlwidth: '320', viextmetadatafilter: 'LicenseShortName|License|Restrictions|Artist|Categories' })}`;
+      headers = this.headerWiki();
+    } else if (nguon === 'nasa') {
+      url = `${this.goc.nasa}/search?media_type=video&page_size=40&q=${encodeURIComponent(cauTim(tuKhoa))}${trang > 1 ? `&page=${trang}` : ''}`;
     } else {
       url = `${this.goc.pixabay}/api/videos/?key=${encodeURIComponent(c.pixabayKey)}&q=${encodeURIComponent(cauTim(tuKhoa).slice(0, 100))}&video_type=film&safesearch=true&per_page=50` +
         (can ? `&min_width=1280` : '') + (trang > 1 ? `&page=${trang}` : '');
     }
     let r;
     try { r = await this.o.fetch(url, { headers }); } catch (e) {
-      throw new Error(`${TEN_NGUON[nguon]}: không kết nối được (${this.anKhoa(e.message)})`);
+      throw Object.assign(new Error(`${TEN_NGUON[nguon]}: không kết nối được (${this.anKhoa(e.message)})`), { matMang: true });
     }
     if (r.status === 429) {
       const dat = parseInt(r.headers.get('x-ratelimit-reset'), 10);
@@ -564,15 +613,19 @@ class QuanLyFootage {
       this.hetLuot[nguon] = Math.min(den, Date.now() + 3600 * 1000);
       throw Object.assign(new Error(`${TEN_NGUON[nguon]} báo hết lượt gọi (429)`), { hetLuot: true });
     }
+    if ((r.status === 401 || r.status === 403) && (nguon === 'wikimedia' || nguon === 'nasa')) throw Object.assign(new Error(`${TEN_NGUON[nguon]} từ chối (${r.status})`), { matMang: true });
     if (r.status === 401 || r.status === 403) throw Object.assign(new Error(`${TEN_NGUON[nguon]} từ chối khoá API (${r.status}) — kiểm tra lại khoá`), { saiKhoa: true });
-    if (!r.ok) throw new Error(`${TEN_NGUON[nguon]} lỗi ${r.status}`);
-    const json = await r.json();
+    if (!r.ok) throw Object.assign(new Error(`${TEN_NGUON[nguon]} lỗi ${r.status}`), { matMang: r.status >= 500 });
+    let json;
+    try { json = await r.json(); } catch (_) { throw Object.assign(new Error(`${TEN_NGUON[nguon]} trả về trang lạ (không phải dữ liệu API)`), { matMang: true }); }
+    if (nguon === 'wikimedia' && json && json.error) throw new Error(`Wikimedia Commons báo lỗi: ${String(json.error.info || json.error.code || '?').slice(0, 120)}`);
     const conLai = parseInt(r.headers.get('x-ratelimit-remaining'), 10);
     if (nguon === 'pexels' && conLai === 0) {
       const dat = parseInt(r.headers.get('x-ratelimit-reset'), 10);
       this.hetLuot.pexels = dat > 1e9 ? Math.min(dat * 1000, Date.now() + 3600 * 1000) : Date.now() + 3600 * 1000;
     }
-    const ds = nguon === 'pexels' ? chuanPexels(json, c.rong) : chuanPixabay(json, c.rong);
+    const ds = nguon === 'pexels' ? chuanPexels(json, c.rong) : nguon === 'coverr' ? N.chuanCoverr(json)
+      : nguon === 'wikimedia' ? N.chuanWikimedia(json, c.rong, chonTep) : nguon === 'nasa' ? N.chuanNasa(json) : chuanPixabay(json, c.rong);
     this.boNho.set(khoa, { luc: Date.now(), ds });
     return ds;
   }
@@ -580,74 +633,94 @@ class QuanLyFootage {
   /** 1.6.1: che khoá API trong chữ lỗi (nhật ký, giao diện, ảnh chụp gửi đi). */
   anKhoa(chu) {
     let s = String(chu || '');
-    for (const k of [this.caiDat.pexelsKey, this.caiDat.pixabayKey]) {
+    for (const k of [this.caiDat.pexelsKey, this.caiDat.pixabayKey, this.caiDat.coverrKey]) {
       if (k && k.length >= 4) for (const v of new Set([k, encodeURIComponent(k)])) s = s.split(v).join('•••');
     }
     return s;
   }
 
-  /** Nguồn dùng được cho một cảnh, theo thứ tự (auto = Pexels rồi Pixabay); chỉ nguồn đã có khoá. */
-  nguonCho(x) {
+  /** User-Agent có tên app + trang liên hệ (quy định của Wikimedia). */
+  headerWiki() { return { 'User-Agent': this.o.uaWiki || 'AIAutomationStudio (https://github.com/RollReus6868/AI-Automation-Studio)' }; }
+
+  /**
+   * 1.10.0: nguồn cho một cảnh, theo tầng: [[nguồn tìm chung rồi xếp theo độ khớp], [dự phòng khi tầng trước không có clip], …].
+   * Cảnh "auto": Pexels + Pixabay + Coverr cho mọi cảnh; thêm NASA khi từ khoá nói về vũ trụ, thêm Wikimedia khi từ khoá có địa danh
+   * thật / phim tư liệu; cảnh khác thì Wikimedia chỉ là dự phòng, không hỏi NASA. Cảnh ghi rõ nguồn: nguồn đó trước, rồi lần lượt nguồn khác.
+   * tru = các trang bỏ qua (vừa tải hỏng). Chỉ nguồn đã có khoá / đang bật.
+   */
+  tangNguon(x, tru) {
     const c = this.caiDat;
-    const co = { pexels: !!c.pexelsKey, pixabay: !!c.pixabayKey };
-    const thuTu = x.nguon === 'pixabay' ? ['pixabay', 'pexels'] : ['pexels', 'pixabay'];
-    return thuTu.filter((n) => co[n]);
+    const co = { pexels: !!c.pexelsKey, pixabay: !!c.pixabayKey, coverr: !!c.coverrKey, wikimedia: c.dungWikimedia, nasa: c.dungNasa };
+    const cd = N.chuDe(x.tuKhoa || []);
+    const chinh = ['pexels', 'pixabay', 'coverr'];
+    if (cd === 'vuTru') chinh.push('nasa');
+    if (cd === 'tuLieu' || cd === 'diaDanh') chinh.push('wikimedia');
+    const phu = chinh.includes('wikimedia') ? [] : ['wikimedia'];
+    const tang = NGUON.includes(x.nguon) ? [[x.nguon], ...[...chinh, ...phu].filter((n) => n !== x.nguon).map((n) => [n])] : [chinh, phu];
+    return tang.map((t) => t.filter((n) => co[n] && !(tru && tru.has(n)))).filter((t) => t.length);
   }
+  /** Các nguồn dùng được cho một cảnh, phẳng, theo thứ tự hỏi. */
+  nguonCho(x) { return [].concat(...this.tangNguon(x)); }
 
   /**
    * Tìm ứng viên cho một cảnh (1.6.2): gọi MỌI cụm từ khoá của nguồn đầu, giữ clip KHỚP từ khoá (doKhop), bỏ clip có
    * chữ cần tránh / đồ vật hiện đại, rồi xếp: cụm đứng trước trước, khớp nhiều hơn trước, rồi độ dài / cỡ (xepUngVien).
-   * Nguồn đầu không có clip khớp → nguồn kế. Không có clip khớp nào → trả rỗng (cảnh báo Lỗi, dùng ảnh AI).
+   * 1.10.0: các nguồn cùng tầng (tangNguon) gom chung rồi xếp; tầng đầu không có clip khớp → tầng kế. Không có clip khớp nào → trả rỗng (cảnh báo Lỗi, dùng ảnh AI).
    */
-  async timUngVien(x, daDung, ganDay, d) {
+  async timUngVien(x, daDung, ganDay, d, tru) {
     const loi = [];
-    const nguon = this.nguonCho(x);
-    if (!nguon.length) throw new Error('Chưa có khoá API Pexels hay Pixabay (nhập ở thẻ Khoá API)');
+    const tang = this.tangNguon(x, tru);
+    if (!tang.length) { if (tru) return { ds: [], loi, trungGan: 0 }; throw new Error('Chưa có khoá API Pexels, Pixabay hay Coverr (nhập ở thẻ Khoá API)'); }
+    const cd = N.chuDe(x.tuKhoa);
     const tranh = [...(x.tranh || [])];
     if (tranh.some((w) => ['people', 'person', 'man', 'woman', 'human'].includes(w))) tranh.push(...TU_NGUOI.filter((w) => !tranh.includes(w)));
+    const cua = ` ${x.tuKhoa.join(' ').toLowerCase()} `;
+    // 1.10.0: Wikimedia / NASA là kho lưu trữ → bỏ thêm tin tức, phỏng vấn, sự kiện… (trừ chữ có trong từ khoá của cảnh).
+    const tranhKho = (n) => (n === 'wikimedia' ? N.TU_KHO : n === 'nasa' ? [...N.TU_KHO, ...N.TU_KHO_NASA] : []).filter((w) => !cua.includes(` ${w} `));
     if (this.caiDat.boHienDai) {
-      const cua = ` ${x.tuKhoa.join(' ').toLowerCase()} `;
       for (const w of TU_HIEN_DAI) if (!cua.includes(` ${w} `) && !cua.includes(` ${w}s `)) tranh.push(w);
     }
     // 1.8.1: clip đã dùng ở các dự án gần đây (ganDay: Map id → dự án) bị bỏ như clip đã dùng ở cảnh khác.
     const chan = new Set([...(daDung || []), ...((ganDay && ganDay.keys()) || [])]);
     let lac = 0;
     const trungGan = new Map();   // id → dự án (clip khớp nhưng đã dùng gần đây)
-    // 1.8.1: cảnh "auto" có cả hai khoá → gom clip của CẢ Pexels và Pixabay rồi mới xếp (nhiều lựa chọn, đa dạng hơn);
-    // cảnh ghi rõ nguồn thì như cũ: nguồn đó trước, không có clip khớp mới sang nguồn kế.
-    const gop = (!x.nguon || x.nguon === 'auto') && nguon.length > 1;
-    const gomChung = new Map();
-    for (const n of nguon) {
-      const gom = gop ? gomChung : new Map();   // id → { c, diem, cum, thu }
-      // Trang 1 của mọi cụm; còn trống mà có clip khớp bị chặn vì đã dùng gần đây → xem thêm trang 2.
-      for (let trang = 1; trang <= 2; trang++) {
-        if (trang === 2 && (gom.size || ![...trungGan.keys()].some((id) => id.startsWith(`${n}-`)))) break;
-        let dungNguon = false;
-        for (let k = 0; k < x.tuKhoa.length; k++) {
-          if (this.dung) return { ds: [], loi };
-          let kq;
-          try { kq = await this.goiApi(n, x.tuKhoa[k], x.giay, trang); } catch (e) {
-            loi.push(this.anKhoa(e.message));
-            if (e.hetLuot || e.saiKhoa) { dungNguon = true; break; }   // nguồn này hết lượt / sai khoá → sang nguồn kế
-            continue;
+    // 1.8.1: cảnh "auto" gom clip của các trang cùng tầng rồi mới xếp (nhiều lựa chọn, đa dạng hơn); cảnh ghi rõ nguồn thì từng trang một.
+    for (const nhom of tang) {
+      const gom = new Map();   // id → { c, diem, cum, thu }
+      for (const n of nhom) {
+        // Khớp ngang nhau: NASA đứng trước ở cảnh vũ trụ, Wikimedia đứng trước khi cảnh cần phim tư liệu.
+        const uuTien = (n === 'nasa' && cd === 'vuTru') || (n === 'wikimedia' && cd === 'tuLieu') ? 1 : 0;
+        // Trang 1 của mọi cụm; còn trống mà có clip khớp bị chặn vì đã dùng gần đây → xem thêm trang 2.
+        for (let trang = 1; trang <= 2; trang++) {
+          if (trang === 2 && (gom.size || ![...trungGan.keys()].some((id) => id.startsWith(`${n}-`)))) break;
+          let dungNguon = false;
+          for (let k = 0; k < x.tuKhoa.length; k++) {
+            if (this.dung) return { ds: [], loi };
+            let kq;
+            try { kq = await this.goiApi(n, x.tuKhoa[k], x.giay, trang); } catch (e) {
+              loi.push(this.anKhoa(e.message));
+              if (e.hetLuot || e.saiKhoa || e.matMang) { dungNguon = true; break; }   // hết lượt / sai khoá / trang hỏng → sang nguồn kế
+              continue;
+            }
+            if (ganDay && ganDay.size) {
+              for (const c of kq) if (ganDay.has(c.id) && !(daDung && daDung.has(c.id)) && doKhop(c, x.tuKhoa[k]).dat) trungGan.set(c.id, ganDay.get(c.id));
+            }
+            const xep = xepUngVien(kq, { giay: x.giay, tranh: [...tranh, ...tranhKho(n)], rong: this.caiDat.rong, daDung: chan });
+            xep.forEach((c, thu) => {
+              const kh = doKhop(c, x.tuKhoa[k]);
+              if (!kh.dat) { lac++; return; }
+              const cu = gom.get(c.id);
+              if (!cu) gom.set(c.id, { c, diem: kh.diem + uuTien, cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
+            });
+            // Coverr gói Demo chỉ 50 lượt / giờ → có clip khớp ở cụm này thì thôi hỏi cụm sau.
+            if (n === 'coverr' && [...gom.values()].some((v) => v.c.nguon === 'coverr')) break;
           }
-          if (ganDay && ganDay.size) {
-            for (const c of kq) if (ganDay.has(c.id) && !(daDung && daDung.has(c.id)) && doKhop(c, x.tuKhoa[k]).dat) trungGan.set(c.id, ganDay.get(c.id));
-          }
-          const xep = xepUngVien(kq, { giay: x.giay, tranh, rong: this.caiDat.rong, daDung: chan });
-          xep.forEach((c, thu) => {
-            const kh = doKhop(c, x.tuKhoa[k]);
-            if (!kh.dat) { lac++; return; }
-            const cu = gom.get(c.id);
-            if (!cu) gom.set(c.id, { c, diem: kh.diem, cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
-          });
+          if (dungNguon) break;
         }
-        if (dungNguon) break;
       }
-      if (gop && n !== nguon[nguon.length - 1]) continue;
       // Cụm đứng trước (cụ thể nhất) trước; cùng cụm thì khớp nhiều từ hơn trước; rồi độ dài / cỡ / thứ tự trang.
       const ds = [...gom.values()].sort((a, b) => a.cum - b.cum || b.diem - a.diem || a.thu - b.thu).map((v) => v.c);
-      if (ds.length) return { ds: xepDaDang(ds, this.clipLanCan(d, x)), loi, trungGan: trungGan.size };
+      if (ds.length) return { ds: xepDaDang(ds, this.clipLanCan(d, x)), loi, trungGan: trungGan.size, dem: demNguon(ds) };
     }
     if (trungGan.size) {
       const vd = [...trungGan.values()][0];
@@ -667,28 +740,90 @@ class QuanLyFootage {
 
   daDungTru(d, x) { return new Set(d.canh.filter((y) => y !== x && y.clip && y.trangThai !== 'bo').map((y) => y.clip.id)); }
 
+  /** GET JSON của NASA (asset / metadata) lúc tải clip. */
+  async jsonNasa(url) {
+    const r = await this.o.fetch(url, {});
+    if (!r.ok) throw new Error(`NASA lỗi ${r.status}`);
+    return r.json();
+  }
+  /** Địa chỉ file của phim NASA (search không cho biết): /asset + metadata.json; phim quá dài / nhỏ / dọc → ném lỗi. */
+  async fileNasa(c, giay) {
+    const ma = encodeURIComponent(c.nasaId);
+    const asset = await this.jsonNasa(`${this.goc.nasa}/asset/${ma}`);
+    let meta = {};
+    try {
+      const l = await this.jsonNasa(`${this.goc.nasa}/metadata/${ma}`);
+      if (l && l.location) meta = await this.jsonNasa(String(l.location).replace(/^http:(\/\/[\w.-]*nasa\.gov)/i, 'https:$1'));
+    } catch (_) { /* không có metadata → tải rồi đo bằng ffprobe */ }
+    return N.tepNasa(asset, meta, { giay, rong: this.caiDat.rong });
+  }
+
   /** Tải clip đang chọn (x.ungVien[x.viTri]) về thư mục; file cũ của cảnh bị thay. */
   async taiClip(d, x) {
     const c = x.ungVien[x.viTri];
     fs.mkdirSync(d.thuMuc, { recursive: true });
     const tep = path.join(d.thuMuc, tenFootage(this.caiDat.mauTen, x));
     x.trangThai = 'tai'; this.luu(d);
-    const byte = await this.o.taiVe(c.tep.url, tep);
-    x.clip = { id: c.id, nguon: c.nguon, trang: c.trang, tacGia: c.tacGia, tacGiaUrl: c.tacGiaUrl, anh: c.anh, giay: c.giay, w: c.tep.w, h: c.tep.h, byte, url: c.tep.url,
-      chu: String(c.chu || '').slice(0, 240) };
+    let byte, w = c.tep.w, h = c.tep.h, giay = c.giay, url = c.tep.url, cat = '';
+    if (c.canCat) {   // Wikimedia / NASA: tải phim gốc, cắt một đoạn liền thành MP4 không tiếng
+      if (!this.o.taiVeCat) throw new Error('bản này chưa có bộ cắt phim');
+      const urls = c.nguon === 'nasa' && !url ? (await this.fileNasa(c, x.giay)).urls : [url];
+      const r = await this.o.taiVeCat({ urls, headers: c.nguon === 'wikimedia' ? this.headerWiki() : {}, tep, giay: x.giay, rong: this.caiDat.rong, dung: () => this.dung });
+      byte = r.byte; w = r.w; h = r.h; giay = r.giay; url = r.url;
+      cat = ` · cắt ${r.giay}s từ giây ${r.tu}`;
+    } else byte = await this.o.taiVe(c.tep.url, tep);
+    x.clip = { id: c.id, nguon: c.nguon, trang: c.trang, tacGia: c.tacGia, tacGiaUrl: c.tacGiaUrl, anh: c.anh, giay, w, h, byte, url,
+      chu: String(c.chu || '').slice(0, 240), ...(c.canCat ? { canCat: true } : {}), ...(c.giayPhep ? { giayPhep: c.giayPhep } : {}), ...(c.tieuDe ? { tieuDe: String(c.tieuDe).slice(0, 160) } : {}) };
     x.tepRa = tep; x.trangThai = 'xong'; x.loi = '';
     this.ghiNguon(d);
     this.luu(d);
-    this.log('success', `🎞 Cảnh ${x.canh}: ${TEN_NGUON[c.nguon]} · ${c.tacGia || '?'} · ${c.giay}s · ${c.tep.w}×${c.tep.h} → ${tep}`);
+    this.log('success', `🎞 Cảnh ${x.canh}: ${TEN_NGUON[c.nguon]} · ${c.tacGia || '?'} · ${giay}s · ${w}×${h}${cat} → ${tep}`);
+  }
+
+  /**
+   * 1.10.0: tải clip đang chọn; hỏng (404, file lỗi, phim không cắt được…) → tự sang clip kế, ƯU TIÊN clip của trang khác; hết
+   * thì tìm thêm ở các trang chưa hỏng. Tối đa TAI_TOI_DA clip. Hỏng hết → ném lỗi ghi lý do từng trang.
+   */
+  async taiCoDuPhong(d, x, daDung, ganDay) {
+    const hong = new Map();   // nguồn → lý do gần nhất
+    let daTimThem = false;
+    for (let lan = 1; ; lan++) {
+      const c = x.ungVien[x.viTri];
+      try { await this.taiClip(d, x); this.loiTai[c.nguon] = 0; return; } catch (e) {
+        if (this.dung) throw new Error('đã dừng');
+        hong.set(c.nguon, this.anKhoa(e.message));
+        this.loiTai[c.nguon] = (this.loiTai[c.nguon] || 0) + 1;
+        let con = x.ungVien.slice(x.viTri + 1);
+        let ke = con.find((y) => !hong.has(y.nguon));
+        if (!ke && !daTimThem && lan < TAI_TOI_DA) {
+          daTimThem = true;
+          const chan = new Set([...(daDung || []), ...x.ungVien.map((y) => y.id)]);
+          let them = [];
+          try { them = giuUngVien((await this.timUngVien(x, chan, ganDay, d, new Set(hong.keys()))).ds); } catch (_) {}
+          con = [...them, ...con];
+          ke = them[0];
+        }
+        ke = ke || con[0];
+        if (!ke || lan >= TAI_TOI_DA) throw new Error([...hong].map(([n, l]) => (hong.size > 1 ? `${TEN_NGUON[n]}: ${l}` : l)).join(' · '));
+        x.ungVien = [...x.ungVien.slice(0, x.viTri), ke, ...con.filter((y) => y !== ke)];   // bỏ clip hỏng, đưa clip kế lên
+        this.log('warning', `🎞 Cảnh ${x.canh}: ${TEN_NGUON[c.nguon]} tải không được (${hong.get(c.nguon)}) → ${ke.nguon === c.nguon ? 'thử clip khác' : 'chuyển sang'} ${TEN_NGUON[ke.nguon]}`);
+      }
+    }
+  }
+  /** Trang tải hỏng nhiều lần liền nhau trong lượt → clip của nó xếp sau clip trang khác. */
+  xepNguonHong(ds) {
+    const yeu = (c) => (this.loiTai[c.nguon] || 0) >= NGHI_NGUON_SAU;
+    return ds.some(yeu) ? [...ds.filter((c) => !yeu(c)), ...ds.filter(yeu)] : ds;
   }
 
   /** Tệp ghi nguồn (để ghi công trong mô tả video): nguon-footage.txt trong thư mục footage. */
   ghiNguon(d) {
     const dong = d.canh.filter((x) => x.trangThai === 'xong' && x.clip)
-      .map((x) => `${x.canh}\t${TEN_NGUON[x.clip.nguon]}\t${x.clip.tacGia}\t${x.clip.trang}`);
+      .map((x) => `${x.canh}\t${TEN_NGUON[x.clip.nguon]}\t${x.clip.tacGia}\t${x.clip.trang}${x.clip.giayPhep ? `\t${x.clip.giayPhep}` : ''}`);
+    const cong = N.chuGhiCong(this.clipDangDung(d));
     try {
       fs.writeFileSync(path.join(d.thuMuc, 'nguon-footage.txt'),
-        `Footage của "${d.ten}" — cảnh, nguồn, tác giả, trang gốc (Pexels / Pixabay không bắt buộc ghi công, nhưng nên ghi trong mô tả video; Storyblocks dùng theo giấy phép gói của bạn)\n${dong.join('\n')}\n`);
+        `Footage của "${d.ten}" — cảnh, nguồn, tác giả, trang gốc (Pexels / Pixabay không bắt buộc ghi công, nhưng nên ghi trong mô tả video; Storyblocks dùng theo giấy phép gói của bạn)\n${dong.join('\n')}\n${cong ? `\nDán vào mô tả video (Coverr gói miễn phí bắt buộc có dòng ghi nguồn):\n${cong}\n` : ''}`);
     } catch (_) {}
   }
 
@@ -696,7 +831,7 @@ class QuanLyFootage {
   loiTruocChay() {
     if (!this.ds) return 'Chưa mở danh sách footage';
     if (this.tay.bat) return 'Đang Tải tay — bấm Đóng tải tay trước khi tải bằng API';
-    if (!this.nguonCho({ nguon: 'auto' }).length) return 'Chưa có khoá API Pexels hay Pixabay — nhập ở thẻ Khoá API rồi Lưu';
+    if (!this.nguonCho({ nguon: 'auto' }).length) return 'Chưa có khoá API Pexels, Pixabay hay Coverr — nhập ở thẻ Khoá API rồi Lưu (hoặc bật Wikimedia Commons)';
     return null;
   }
 
@@ -705,7 +840,7 @@ class QuanLyFootage {
     const loiTruoc = this.loiTruocChay();
     if (loiTruoc) return { ok: false, loi: loiTruoc };
     if (this.dangChay) return { ok: true, dangChay: true };
-    this.dangChay = true; this.dung = false;
+    this.dangChay = true; this.dung = false; this.loiTai = {};
     this.bao();
     let xong = 0, hong = 0, boQua = 0, mat = 0, chep = 0;
     // 1.6.4: cảnh "Đã có" mà file không còn trong thư mục lưu (bị xoá ngoài app, hoặc đổi thư mục lưu) → lấy lại:
@@ -742,14 +877,17 @@ class QuanLyFootage {
         delete x.matFile;
         x.trangThai = 'tim'; x.loi = ''; this.luu(d);
         try {
-          const { ds, loi, trungGan } = await this.timUngVien(x, this.daDungTru(d, x), ganDay, d);
+          const { ds, loi, trungGan, dem } = await this.timUngVien(x, this.daDungTru(d, x), ganDay, d);
           if (this.dung) { x.trangThai = 'cho'; break; }
           if (!ds.length && trungGan) throw new Error(`không còn clip mới: ${loi.find((l) => /đã dùng ở/.test(l))}`);
           if (!ds.length) throw new Error(`không có clip khớp từ khoá (ngang, ≥ ${Math.round(x.giay * 0.8)} giây${x.tranh.length ? `, không có: ${x.tranh.join(', ')}` : ''}${this.caiDat.boHienDai ? ', không đồ vật hiện đại' : ''})${loi.length ? ` — ${loi[loi.length - 1]}` : ''} — sửa từ khoá hoặc để cảnh dùng ảnh AI`);
-          x.ungVien = ds.slice(0, GIU_UNG_VIEN); x.viTri = 0;   // giữ ít ứng viên cho du-lieu.json gọn
-          await this.taiClip(d, x);
+          x.ungVien = giuUngVien(this.xepNguonHong(ds)); x.viTri = 0;   // giữ ít ứng viên cho du-lieu.json gọn
+          const cd = N.TEN_CHU_DE[N.chuDe(x.tuKhoa)];
+          this.log('info', `🎞 Cảnh ${x.canh}${cd ? ` (${cd})` : ''}: khớp ${Object.entries(dem || {}).map(([n, so]) => `${TEN_NGUON[n]} ${so}`).join(' · ')} → chọn ${TEN_NGUON[x.ungVien[0].nguon]}`);
+          await this.taiCoDuPhong(d, x, this.daDungTru(d, x), ganDay);
           xong++;
         } catch (e) {
+          if (this.dung && /đã dừng/.test(e.message)) { x.trangThai = 'cho'; x.loi = ''; break; }
           x.trangThai = 'loi'; x.loi = this.anKhoa(e.message); hong++;
           this.log('warning', `🎞 Cảnh ${x.canh}: ${x.loi}`);
           this.luu(d);
@@ -786,10 +924,10 @@ class QuanLyFootage {
       }
       if (!ds.length) { x.loi = `Hết clip khác cho từ khoá này${ganDay.size ? ` (đã tránh clip của ${this.caiDat.cachDuAn} dự án gần nhất)` : ''} — sửa từ khoá trong file rồi mở lại`; this.luu(d); return { ok: false, loi: x.loi }; }
       const truoc = (x.ungVien || []).slice(0, x.viTri + 1);
-      x.ungVien = [...truoc, ...ds.slice(0, GIU_UNG_VIEN)];
+      x.ungVien = [...truoc, ...giuUngVien(ds)];
       x.viTri = truoc.length;
       if (x.trangThai === 'bo') this.traLai(d, x);
-      await this.taiClip(d, x);
+      await this.taiCoDuPhong(d, x, daDung, ganDay);
       return { ok: true, clip: x.clip };
     } catch (e) {
       x.trangThai = x.clip ? 'xong' : 'loi'; x.loi = this.anKhoa(e.message); this.luu(d);
@@ -920,7 +1058,7 @@ class QuanLyFootage {
 
   /**
    * Bắt đầu tải tay (nút "Mở trang tải tay" của danh sách, hoặc nút của một dòng → so).
-   * 1.9.1 cheDo: 'loi' (Tải tay lại cảnh lỗi) / 'tatCa' (Tải tay toàn bộ) — luôn mở Pexels, bắt đầu vòng mới;
+   * 1.9.1 cheDo: 'loi' (Tải tay lại cảnh lỗi) / 'tatCa' (Tải tay toàn bộ) — mở Pexels (1.10.0: hoặc Mixkit), bắt đầu vòng mới;
    * 'thieu' = Chờ + Lỗi như cũ. Không truyền cheDo → giữ chế độ đang chạy (mới mở thì 'thieu').
    */
   tayBatDau({ trang, so, cheDo } = {}) {
@@ -929,19 +1067,19 @@ class QuanLyFootage {
     if (this.dangChay) return { ok: false, loi: 'Đang tải bằng API — bấm Dừng trước' };
     const t = this.tay;
     const cd = CHE_DO_TAY[cheDo] ? cheDo : null;
-    if (cd && CHE_DO_TAY[cd].chiPexels) trang = 'pexels';
+    if (cd && CHE_DO_TAY[cd].chiTrang && !TRANG_CHE_DO.includes(trang)) trang = 'pexels';
     const cu = { cheDo: t.cheDo, boQua: t.boQua, xong: t.xong, daLam: t.daLam, trang: t.trang };   // không có cảnh nào → trả lại như cũ
     if (trang && TRANG_TAY[trang]) {
       t.trang = trang;
       // Nút chế độ chỉ-Pexels không đổi trang bạn chọn ở ô Tải tay.
-      if (!(cd && CHE_DO_TAY[cd].chiPexels) && this.caiDat.tayTrang !== trang) this.store.set({ footage: { ...this.caiDat, tayTrang: trang } });
+      if (!(cd && CHE_DO_TAY[cd].chiTrang) && this.caiDat.tayTrang !== trang) this.store.set({ footage: { ...this.caiDat, tayTrang: trang } });
     } else if (!t.bat) t.trang = this.caiDat.tayTrang;
     const moi = !t.bat || !!cd;   // vòng mới: đếm lại bỏ qua / số clip / cảnh đã làm
     if (moi) { t.boQua = new Set(); t.xong = 0; t.daLam = new Set(); }
     if (cd) t.cheDo = cd;
     else if (!t.bat) t.cheDo = 'thieu';
-    // Đổi sang trang khác Pexels giữa chế độ chỉ-Pexels → về chế độ cảnh còn thiếu.
-    if (CHE_DO_TAY[t.cheDo].chiPexels && t.trang !== 'pexels') t.cheDo = 'thieu';
+    // Đổi sang trang khác (không phải Pexels / Mixkit) giữa chế độ lỗi / toàn bộ → về chế độ cảnh còn thiếu.
+    if (CHE_DO_TAY[t.cheDo].chiTrang && !TRANG_CHE_DO.includes(t.trang)) t.cheDo = 'thieu';
     let x = null;
     if (so != null) {
       x = d.canh.find((y) => y.so === +so);
@@ -960,7 +1098,7 @@ class QuanLyFootage {
     if (cd && cd !== 'thieu') {
       t.daBao = true;
       const so = d.canh.filter((y) => this.tayHopCheDo(y)).length;
-      this.log('info', `🖐 Tải tay ${CHE_DO_TAY[cd].ten} trên Pexels: ${so} cảnh — app mở lần lượt từng cảnh, bạn chọn clip và tự bấm Download, app lưu thành <số cảnh>.mp4 vào ${d.thuMuc}${cd === 'tatCa' ? ' (clip cũ của cảnh chuyển vào _bo)' : ''}`);
+      this.log('info', `🖐 Tải tay ${CHE_DO_TAY[cd].ten} trên ${TRANG_TAY[t.trang].ten}: ${so} cảnh — app mở lần lượt từng cảnh, bạn chọn clip và tự bấm Download, app lưu thành <số cảnh>.mp4 vào ${d.thuMuc}${cd === 'tatCa' ? ' (clip cũ của cảnh chuyển vào _bo)' : ''}`);
     } else if (!t.daBao) {
       t.daBao = true;
       this.log('info', `🖐 Tải tay ${TRANG_TAY[t.trang].ten}: đăng nhập trong cửa sổ nếu cần, chọn clip rồi tự bấm Download — app lưu thành <số cảnh>.mp4 vào ${d.thuMuc} rồi mở cảnh kế`);
@@ -1101,4 +1239,4 @@ class QuanLyFootage {
   }
 }
 
-module.exports = { QuanLyFootage, CHE_DO_TAY, idTuTrang, idTuTai, xepDaDang, TRANG_TAY, urlTimTay, slugTim, doKhop, tachTu, cauTim, TU_HIEN_DAI, docHang, docFileFootage, chuanPexels, chuanPixabay, xepUngVien, chonTep, coChuTranh, tenFootage, chuoiSo, tenDanhSach, FOOTAGE_MAC_DINH };
+module.exports = { QuanLyFootage, NGUON, TEN_NGUON, giuUngVien, CHE_DO_TAY, TRANG_CHE_DO, idTuTrang, idTuTai, xepDaDang, TRANG_TAY, urlTimTay, slugTim, doKhop, tachTu, cauTim, TU_HIEN_DAI, docHang, docFileFootage, chuanPexels, chuanPixabay, xepUngVien, chonTep, coChuTranh, tenFootage, chuoiSo, tenDanhSach, FOOTAGE_MAC_DINH };
