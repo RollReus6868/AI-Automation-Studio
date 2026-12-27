@@ -4900,7 +4900,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
     assert.ok(/jerusalem/.test(w[1].chu) && !/mobile|zero/.test(w[1].chu), `danh mục bảo trì không tính vào chữ khớp (${w[1].chu})`);
     assert.strictEqual(N.chuanWikimedia({ query: { pages: [wikiVid(1, 'x')] } }, 1280, F.chonTep)[0].tep.w, 1280);
     assert.deepStrictEqual(N.chuanWikimedia({ batchcomplete: true }, 1920, F.chonTep), [], 'không có kết quả');
-    const n = N.chuanNasa({ collection: { items: [nasaVid('KSC-07-S-00003', 'KSC-07-S-00003'), nasaVid('Earth Views', 'Earth Views from the International Space Station')] } });
+    const n = N.chuanNasa({ collection: { items: [nasaVid('KSC-07-S-00003', 'KSC-07-S-00003 views'), nasaVid('g', 'How Galaxies Evolve', { kw: ['galaxy'] }), nasaVid('Earth Views', 'Earth Views from the International Space Station')] } });
     assert.deepStrictEqual(n.map((c) => [c.id, c.trang]), [['nasa-Earth Views', 'https://images.nasa.gov/details/Earth%20Views']]);
     assert.deepStrictEqual(['0:03:20', '0:52:34', '70.2 s', ''].map(N.docGiay), [200, 3154, 70.2, 0]);
     const as = { collection: { items: ['orig', 'large', 'medium'].map((k) => ({ href: `http://images-assets.nasa.gov/video/x/x~${k}.mp4` })) } };
@@ -4971,7 +4971,7 @@ console.log('\n── 1.6.0 Footage (Pexels / Pixabay) ────────�
   });
 
   testAsync('1.10.0 trang tải hỏng 3 lần liền → cảnh sau ưu tiên trang khác; bấm Dừng lúc đang cắt → cảnh về Chờ, không tính Lỗi', async () => {
-    const { ql, tai, tam, m } = dungFootage({ pexelsVid: () => [pexelsVid(11), pexelsVid(12), pexelsVid(13), pexelsVid(14), pexelsVid(15)], pixabayVid: () => [51, 52, 53, 54, 55].map((i) => pixabayVid(i, { tags: 'desert, dunes' })), nasa: () => [nasaVid('e', 'Earth from space')] });
+    const { ql, tai, tam, m } = dungFootage({ pexelsVid: () => [pexelsVid(11), pexelsVid(12), pexelsVid(13), pexelsVid(14), pexelsVid(15)], pixabayVid: () => [51, 52, 53, 54, 55].map((i) => pixabayVid(i, { tags: 'desert, dunes' })), nasa: () => [nasaVid('e', 'Earth views from space')] });
     try {
       ql.datCaiDat({ pexelsKey: 'k', pixabayKey: 'p' });
       m.hongTai = (u) => /pexels/.test(u);

@@ -283,7 +283,7 @@ function chuanPixabay(json, rong) {
 
 /** Chữ cần tránh có trong mô tả clip (khớp nguyên từ, số nhiều đơn giản: person ↔ persons). */
 function coChuTranh(c, tranh) {
-  const chu = ` ${c.chu || ''} `;
+  const chu = ` ${c.chu || ''} ${c.chuTranh || ''} `;
   return (tranh || []).some((t) => {
     const w = String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim();
     if (!w) return false;
@@ -691,8 +691,7 @@ class QuanLyFootage {
       const gom = new Map();   // id → { c, diem, cum, thu }
       for (const n of nhom) {
         // Khớp ngang nhau: NASA đứng trước ở cảnh vũ trụ, Wikimedia đứng trước khi cảnh cần phim tư liệu.
-        // Phim NASA không phải kiểu cảnh nền (bản tin, giải thích có người dẫn) thì đứng sau.
-        const uuTien = (c) => (n === 'nasa' ? (c.hopNen ? 1 : -1) : n === 'wikimedia' && cd === 'tuLieu' ? 1 : 0);
+        const uuTien = n === 'nasa' || (n === 'wikimedia' && cd === 'tuLieu') ? 1 : 0;
         // Trang 1 của mọi cụm; còn trống mà có clip khớp bị chặn vì đã dùng gần đây → xem thêm trang 2.
         for (let trang = 1; trang <= 2; trang++) {
           if (trang === 2 && (gom.size || ![...trungGan.keys()].some((id) => id.startsWith(`${n}-`)))) break;
@@ -708,13 +707,14 @@ class QuanLyFootage {
             if (ganDay && ganDay.size) {
               for (const c of kq) if (ganDay.has(c.id) && !(daDung && daDung.has(c.id)) && doKhop(c, x.tuKhoa[k]).dat) trungGan.set(c.id, ganDay.get(c.id));
             }
+            if (n === 'wikimedia' && cd !== 'tuLieu') kq = kq.filter((c) => c.giay <= N.WIKI_NGAN_GIAY);
             const xep = xepUngVien(kq, { giay: x.giay, tranh: [...tranh, ...tranhKho(n)], rong: this.caiDat.rong, daDung: chan });
             xep.forEach((c, thu) => {
               const kh = doKhop(c, x.tuKhoa[k]);
               if (!kh.dat && n === 'wikimedia') { const noi = this.noiWiki(x.tuKhoa[k]); kh.dat = noi.length > 0 && noi.every((t) => ` ${c.chu} `.includes(` ${t} `)); }
               if (!kh.dat) { lac++; return; }
               const cu = gom.get(c.id);
-              if (!cu) gom.set(c.id, { c, diem: kh.diem + uuTien(c), cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
+              if (!cu) gom.set(c.id, { c, diem: kh.diem + uuTien, cum: k, thu: thu + (trang - 1) * 1000 });   // cụm đầu tiên khớp clip này là cụm tính điểm
             });
             // Coverr gói Demo chỉ 50 lượt / giờ → có clip khớp ở cụm này thì thôi hỏi cụm sau.
             if (n === 'coverr' && [...gom.values()].some((v) => v.c.nguon === 'coverr')) break;

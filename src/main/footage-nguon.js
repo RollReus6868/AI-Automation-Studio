@@ -55,7 +55,9 @@ const TU_KHO = ['news', 'interview', 'briefing', 'conference', 'press', 'podcast
   'voice of america', 'voa', 'speeches', 'interviews', 'meeting', 'general', 'commander', 'army s', 'memorial', 'campaign', 'propaganda',
   'surgery', 'medical', 'microscope', 'microscopy', 'porn', 'nude', 'nudity', 'erotic', 'sex'];
 const TU_KHO_WIKI = ['cartoon', 'cartoons', 'animated', 'animation', 'animations', 'noveltoons', 'comedy', 'theatrical', 'short films', 'video game', 'gameplay', 'museum', 'exhibition', 'narrated', 'nasa', 'demonstration of',
-  'experiment', 'laboratory', 'zoo', 'dog', 'football', 'soccer', 'basketball', 'sport', 'sports', 'race', 'racing', 'drone racing', 'settlers', 'satellite pictures'];
+  'experiment', 'laboratory', 'zoo', 'dog', 'football', 'soccer', 'basketball', 'sport', 'sports', 'race', 'racing', 'settlers', 'story', 'struggle', 'moment', 'fever', 'sepsis', 'disease', 'virus', 'covid 19', 'vaccine', 'health', 'cdc', 'centers for disease control',
+  'usaid', 'unicef', 'clashes', 'diaspora', 'ahmed', 'announcement', 'awareness', 'safety', 'training', 'program', 'project', 'welcome', 'message', 'explains', 'explained', 'introduction', 'tour', 'course', 'lesson', 'campaigns',
+  'stockyards', 'dam', 'satellite pictures'];
 const TU_KHO_NASA = ['this week', 'what s up', 'science live', 'expert', 'we asked', 'ask', 'profile', 'profiles', 'tips', 'teaser', 'social', 'event', 'downlink', 'media', 'recap',
   'overview', 'mission overview', 'year in review', 'highlights', 'update', 'report', 'live demo', 'video file', 'crew', 'crewmates', 'goddard day', 'goddard goes', 'down to earth', 'anniversary', 'years', 'humanity', 'how', 'twitch', 'educational', 'students', 'student', 'team', 'engineer', 'scientist', 'scientists', 'training', 'testing', 'equipment', 'administrator', 'benefits'];
 
@@ -74,7 +76,8 @@ function chuanCoverr(json) {
 }
 
 // ── Wikimedia Commons ──────────────────────────────────────────────────────
-const WIKI_TOI_DA_GIAY = 600;
+const WIKI_TOI_DA_GIAY = 600;      // phim tư liệu
+const WIKI_NGAN_GIAY = 180;        // cảnh khác: phim dài hơn thường là phóng sự có người dẫn
 /** Chỉ nhận Public domain / CC0 không kèm hạn chế (quyền nhân thân, nhãn hiệu…). */
 function giayPhepTuDo(em) {
   const v = (k) => boThe(((em || {})[k] || {}).value);
@@ -113,7 +116,7 @@ function chuanWikimedia(json, rong, chonTep) {
 
 // ── NASA ───────────────────────────────────────────────────────────────────
 const NASA_TOI_DA_GIAY = 900;
-/** Tiêu đề kiểu cảnh nền (góc nhìn, bay qua, mô phỏng…) — phim NASA khác thường là bản tin / giải thích có người dẫn. */
+/** Tiêu đề kiểu cảnh nền (góc nhìn, bay qua, mô phỏng…) — phim NASA khác là bản tin / giải thích có người dẫn → không lấy (đo 28/12/2026). */
 const RE_NASA_NEN = / (views?|flyover|flyby|fly over|time lapse|timelapse|animation|b roll|broll|zoom|seen from|captures|visualization|simulation|rotating|rotation|spin|spinning|loop|flares?|eruption|expanding|orbiting|sunrise|sunset) /;
 /** /search không cho biết độ dài / cỡ → giay 0; lúc tải mới hỏi /metadata + /asset (tepNasa). */
 function chuanNasa(json) {
@@ -122,11 +125,13 @@ function chuanNasa(json) {
     if (!d || !d.nasa_id || d.media_type !== 'video') return null;
     // KSC-07-S-00003… = bản tin / phim nội bộ Kennedy có người dẫn, tiêu đề không nói gì về hình.
     if (/^KSC[-_]?\d\d-S-/i.test(d.nasa_id) || /^KSC-\d\d-S-/i.test(d.title || '')) return null;
+    if (!RE_NASA_NEN.test(chuan(d.title))) return null;
     const anh = (it.links || []).find((l) => l.rel === 'preview') || (it.links || []).find((l) => l.render === 'image') || {};
     return {
       id: `nasa-${d.nasa_id}`, nguon: 'nasa', nasaId: d.nasa_id, w: 1920, h: 1080, giay: 0, trang: `https://images.nasa.gov/details/${encodeURIComponent(d.nasa_id)}`,
-      tacGia: `NASA${d.center ? ` (${d.center})` : ''}`, tacGiaUrl: '', anh: String(anh.href || '').replace(/^http:/, 'https:'), tieuDe: d.title || '', hopNen: RE_NASA_NEN.test(chuan(d.title)),
-      chu: chuan(`${d.title || ''} ${(d.keywords || []).join(' ')}`).trim(), giayPhep: 'NASA (không bản quyền)', canCat: true, tep: { url: '', w: 1920, h: 1080 }
+      tacGia: `NASA${d.center ? ` (${d.center})` : ''}`, tacGiaUrl: '', anh: String(anh.href || '').replace(/^http:/, 'https:'), tieuDe: d.title || '',
+      // Khớp từ khoá theo TIÊU ĐỀ (thẻ của NASA quá rộng: phim dựng kính viễn vọng cũng có thẻ "galaxy"); thẻ chỉ để xét chữ cần tránh.
+      chu: chuan(d.title).trim(), chuTranh: chuan((d.keywords || []).join(' ')).trim(), giayPhep: 'NASA (không bản quyền)', canCat: true, tep: { url: '', w: 1920, h: 1080 }
     };
   }).filter(Boolean);
 }
@@ -165,4 +170,4 @@ function chuGhiCong(clips) {
   return dong.join('\n');
 }
 
-module.exports = { chuDe, noiChung, TEN_CHU_DE, TU_KHO, TU_KHO_WIKI, TU_KHO_NASA, chuanCoverr, chuanWikimedia, giayPhepTuDo, chuanNasa, tepNasa, docGiay, chuGhiCong, NASA_TOI_DA_GIAY, WIKI_TOI_DA_GIAY };
+module.exports = { chuDe, noiChung, TEN_CHU_DE, TU_KHO, TU_KHO_WIKI, TU_KHO_NASA, chuanCoverr, chuanWikimedia, giayPhepTuDo, chuanNasa, tepNasa, docGiay, chuGhiCong, NASA_TOI_DA_GIAY, WIKI_TOI_DA_GIAY, WIKI_NGAN_GIAY };
