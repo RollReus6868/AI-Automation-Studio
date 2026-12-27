@@ -77,7 +77,11 @@ const daGui = [];
 const flowGhi = [];   // mọi thứ engine Flow giả nhận được (mẻ, kho ảnh, chế độ…)
 let duAnFlow = ['gia-khac'];
 // 1.5.0 — Flow Music giả: mỗi lần gửi ra 2 bài sau taoMs; hết credit / chỉ trả lời chữ / thiếu MP3 theo cấu hình.
-const fm = { phien: {}, n: 0, gui: [], tai: [], hetCredit: [], chiChu: 0, hongTai: 0, taoMs: 2500, hoiWav: 0, veCu: 0, cuoi: {}, moi: 0 };
+const fm = { phien: {}, n: 0, gui: [], tai: [], hetCredit: [], chiChu: 0, hongTai: 0, taoMs: 2500, hoiWav: 0, veCu: 0, cuoi: {}, moi: 0,
+  ab: 0, khongThuVien: 0, traChu: 0, guiCham: 0, khoaChat: [], tuChoi: [], phieu: [] };
+// 1.9.2 (đo trên trang thật 27/12/2026, chỉ khi moi): ab = số lần gửi tới ra thẻ A/B "Which do you prefer?"; khongThuVien = cột Library
+// không liệt kê bài; traChu = số lần gửi tới bị máy chủ từ chối (trang trả chữ về ô chat); guiCham = ms máy chủ nhận chậm;
+// khoaChat = tài khoản hết credit, ô chat bị khoá.
 // 1.8.7: moi = giao diện mới (trang thật 17/12/2026): 1 bài mỗi lần gửi, bài trong chat là [data-clip-row] trong
 // [data-quote-role], cột Library ([data-library-panel]) liệt kê MỌI bài của tài khoản (nạp trễ), ô trống không có nút Send.
 // 1.8.6: veCu = tài khoản có MỘT main chat (trang thật 17/12/2026): mọi địa chỉ không có ?side=1 về phiên gần nhất; 2 = cả ?side=1.
@@ -95,7 +99,9 @@ function fmApi(req, res) {
   const body = (fn) => { let b = ''; req.setEncoding('utf8'); req.on('data', (d) => { b += d; }); req.on('end', () => { let o = {}; try { o = JSON.parse(b); } catch (_) {} fn(o); }); };
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/__fm/gui') {
-    return body((o) => {
+    return body(async (o) => {
+      if (fm.traChu > 0) { fm.traChu--; fm.tuChoi.push(o.prompt); res.statusCode = 500; return json({ loi: 'qua-tai' }); }
+      if (fm.guiCham) await new Promise((r) => setTimeout(r, fm.guiCham));
       let p = o.phien && fm.phien[o.phien];
       if (!p) { p = { id: `ph${++fm.n}`, tk: o.tk, tin: [] }; fm.phien[p.id] = p; }
       fm.cuoi[o.tk] = p.id;
@@ -107,7 +113,8 @@ function fmApi(req, res) {
       else {
         t.loai = 'nhac';
         const g = GIAY_FM[(lan + 1) % 2];
-        t.clips = (fm.moi ? ['A'] : ['A', 'B']).map((x, k) => ({ id: `${p.id}-${lan}${x}-${o.tk}`, ten: `Bai ${lan}${x}`, giay: g[k] }));
+        if (fm.moi && fm.ab > 0) { fm.ab--; t.ab = true; }
+        t.clips = (fm.moi && !t.ab ? ['A'] : ['A', 'B']).map((x, k) => ({ id: `${p.id}-${lan}${x}-${o.tk}`, ten: `Bai ${lan}${x}`, giay: g[k] }));
       }
       p.tin.push(t);
       json({ phien: p.id });
@@ -123,9 +130,12 @@ function fmApi(req, res) {
         if (t.loai === 'het') return { chu: t.chu, trang: 'chu', traLoi: "Sorry. You're out of credits for today. Upgrade to keep creating." };
         if (t.loai === 'chu') return { chu: t.chu, trang: 'chu', traLoi: 'Which genre and mood do you want for this song?' };
         if (dt < 1200 + fm.taoMs) return { chu: t.chu, trang: 'tao', clips: t.clips.map((c) => ({ ...c, pt: Math.round((dt - 1200) / fm.taoMs * 100) })) };
+        // Thẻ A/B: bài đầu xong trước, bài hai xong sau 3 giây (nút Choose còn khoá), rồi chờ bỏ phiếu.
+        if (t.ab && !t.phieu) return { chu: t.chu, trang: 'xong', clips: t.clips, ab: dt < 1200 + fm.taoMs + 3000 ? 'rendering' : 'open' };
         return { chu: t.chu, trang: 'xong', clips: t.clips };
       }) });
     } }
+  if (u.pathname === '/__fm/phieu') return body((o) => { const p = fm.phien[o.phien]; const t = p && p.tin.find((x) => x.ab && !x.phieu); if (t) t.phieu = o.chon; fm.phieu.push(o.chon); json({ ok: true }); });
   if (u.pathname === '/__fm/menu') { const hong = fm.hongTai > 0; if (hong) fm.hongTai--; return json({ coMp3: !hong }); }
   { const m = u.pathname.match(/^\/__fm\/download\/audio\/([^/]+)$/);
     if (m) {
@@ -134,15 +144,16 @@ function fmApi(req, res) {
       res.setHeader('content-type', 'audio/mpeg');
       return res.end(`ID3-fm:${m[1]}:${c ? c.giay : 0}`);
     } }
-  if (u.pathname === '/__fm/vao') return json({ phien: fm.veCu && (fm.veCu > 1 || u.searchParams.get('side') !== '1') ? fm.cuoi[u.searchParams.get('tk')] || '' : '' });
+  if (u.pathname === '/__fm/vao') return json({ phien: fm.veCu && (fm.veCu > 1 || u.searchParams.get('side') !== '1') ? fm.cuoi[u.searchParams.get('tk')] || '' : '', khoa: fm.khoaChat.includes(u.searchParams.get('tk')) });
   if (u.pathname === '/__fm/kieu') return json({ moi: fm.moi });
   if (u.pathname === '/__fm/thu-vien') {   // Library: mọi bài đã xong của tài khoản, mới nhất trước
     const tk = u.searchParams.get('tk'), ds = [];
+    if (fm.khongThuVien) return json({ ds });
     for (const p of Object.values(fm.phien)) if (p.tk === tk) for (const t of p.tin) if (t.clips && Date.now() - t.luc >= 1200 + fm.taoMs) ds.push(...t.clips.map((c) => ({ ...c, luc: t.luc })));
     return json({ ds: ds.sort((a, b) => b.luc - a.luc).slice(0, 20) });
   }
-  if (u.pathname === '/__fm/cau-hinh') return body((o) => { for (const k of ['chiChu', 'hongTai', 'taoMs', 'veCu', 'moi']) if (k in o) fm[k] = +o[k] || 0; if (o.hetCredit) fm.hetCredit = o.hetCredit; json({ ok: true }); });
-  if (u.pathname === '/__fm/ghi') return json({ gui: fm.gui, tai: fm.tai, hoiWav: fm.hoiWav });
+  if (u.pathname === '/__fm/cau-hinh') return body((o) => { for (const k of ['chiChu', 'hongTai', 'taoMs', 'veCu', 'moi', 'ab', 'khongThuVien', 'traChu', 'guiCham']) if (k in o) fm[k] = +o[k] || 0; if (o.hetCredit) fm.hetCredit = o.hetCredit; if (o.khoaChat) fm.khoaChat = o.khoaChat; json({ ok: true }); });
+  if (u.pathname === '/__fm/ghi') return json({ gui: fm.gui, tai: fm.tai, hoiWav: fm.hoiWav, tuChoi: fm.tuChoi, phieu: fm.phieu });
   json({ loi: 'khong-co' });
 }
 /** PNG một màu w×h (không cần thư viện ảnh). */
@@ -353,7 +364,7 @@ sv.listen(0, '127.0.0.1', () => {
   if (process.platform === 'linux') args.push('--no-sandbox');
   const p = spawn(exe || electron, args, {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, MUSE_URL: url, MUSE_TEST: FLOW ? 'tests/flow-e2e-chay.js' : NHAC ? 'tests/nhac-e2e-chay.js' : DRIVE ? 'tests/drive-e2e-chay.js' : QUET ? 'tests/quet-e2e-chay.js' : THEODOI ? 'tests/theo-doi-e2e-chay.js' : KIEMDO ? 'tests/kiem-do-e2e-chay.js' : DONDEP ? 'tests/don-dep-e2e-chay.js' : FOOTAGE ? 'tests/footage-e2e-chay.js' : MOTION ? 'tests/motion-e2e-chay.js' : DASH ? 'tests/dashboard-e2e-chay.js' : AMTHANH ? 'tests/am-thanh-e2e-chay.js' : 'tests/e2e-chay.js', DRIVE_URL: url, NHAC_URL: `${url}/fmusic/`, MUSE_DATA_DIR: path.join(tam, 'data'),
+    env: { ...process.env, MUSE_URL: url, MUSE_TEST: FLOW ? 'tests/flow-e2e-chay.js' : NHAC ? 'tests/nhac-e2e-chay.js' : DRIVE ? 'tests/drive-e2e-chay.js' : QUET ? 'tests/quet-e2e-chay.js' : THEODOI ? 'tests/theo-doi-e2e-chay.js' : KIEMDO ? 'tests/kiem-do-e2e-chay.js' : DONDEP ? 'tests/don-dep-e2e-chay.js' : FOOTAGE ? 'tests/footage-e2e-chay.js' : MOTION ? 'tests/motion-e2e-chay.js' : DASH ? 'tests/dashboard-e2e-chay.js' : AMTHANH ? 'tests/am-thanh-e2e-chay.js' : 'tests/e2e-chay.js', ...(NHAC ? { NHAC_CHO_PHIEN_MS: '4000' } : {}), DRIVE_URL: url, NHAC_URL: `${url}/fmusic/`, MUSE_DATA_DIR: path.join(tam, 'data'),
       MUSE_E2E_TAM: tam, MUSE_NO_UPDATE_CHECK: '1', MUSE_CHO_KET_NOI_MS: '4000',
       ...(KIEMDO ? { MUSE_DANH_THUC_MS: '4000', MUSE_DANH_THUC_CACH_MS: '8000', MUSE_DANH_THUC_SAU_MS: '3000', MUSE_DANH_THUC_SAU_MO_MS: '2000' } : {}), FOOTAGE_PEXELS_URL: `${url}/pexels`, FOOTAGE_PIXABAY_URL: `${url}/pixabay`,
       FOOTAGE_TAY_URL: `${url}/__stock/tim?q={q}&trang={trang}`, AM_FREESOUND_URL: `${url}/freesound`, AM_ELEVEN_URL: `${url}/eleven`,

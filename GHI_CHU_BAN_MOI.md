@@ -1,4 +1,18 @@
-# AI Automation Studio 1.9.1
+# AI Automation Studio 1.9.2
+
+Sửa mục **Tạo nhạc (Flow Music)** theo nhật ký và trang thật ngày 27/12/2026.
+
+- **Sửa lỗi "Không bấm được Download → MP3 (khong-thay-nut-more-options)".** Flow Music thỉnh thoảng làm 2 bài và hỏi *"Which do you prefer?"*; chưa chọn thì trang giấu nút tải. App giờ tải thẳng **bài dài hơn** từ cột Library của trang, không bấm chọn thay bạn. Library chưa có bài thì app bấm *No preference → Skip* (giữ cả hai bài) rồi tải.
+- **Hết credit báo đúng.** Khi hết credit, Flow Music khoá ô chat; trước đây app báo nhầm "khong-dien-duoc-prompt" và thử lại vô ích. Giờ ghi rõ "hết lượt", cho tài khoản nghỉ và chuyển bài sang tài khoản còn credit ngay.
+- **Sửa lỗi "Bấm Gửi nhưng Flow Music không mở phiên mới":**
+  - Trang trả prompt về ô chat (máy chủ không nhận) → app gửi lại, tối đa 3 lần, và ghi câu báo của trang vào nhật ký.
+  - Máy chủ nhận chậm (trang đứng ở "Thinking") → app chờ tới 3 phút thay vì bỏ sau 45 giây, để không tạo trùng tốn credit.
+  - Tài khoản mới: trang tự nhảy sang khung chat chính ngay trước lúc gửi → app mở lại khung chat trống rồi mới gửi.
+- Một bài đã xong mà bài thứ hai tạo mãi không xong → hết giờ chờ thì lấy bài đã xong, không tạo lại.
+- **Bài đang báo Lỗi "khong-thay-nut-more-options":** bấm ▶ ở việc đó là app mở lại đúng tài khoản, đúng phiên cũ và tải bài đã tạo, không tốn thêm credit (trước đây ▶ tạo bài mới). Muốn bài khác thì bấm *Tạo lại*.
+- Mọi thứ khác giữ nguyên như 1.9.1.
+
+## Bản 1.9.1
 
 - **Mới: hai nút Pexels trong khung Tải tay của trang Footage — "Tải tay lại cảnh lỗi" và "Tải tay toàn bộ".** Dành cho khi không có khoá API Pexels (Pexels đã ngừng cấp khoá mới).
   - **Tải tay lại cảnh lỗi:** app mở lần lượt trang tìm Pexels của **mọi cảnh đang Lỗi**, đúng từ khoá của cảnh.

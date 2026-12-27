@@ -20,6 +20,10 @@
   "More options for <tên>"), đang tạo [data-generating-row] (%), cột Library [data-library-panel] nạp trễ 1,5 s với thẻ
   [data-clip-row][aria-label="Open details for <tên>"] của MỌI bài; ô trống KHÔNG có nút Send ("Add audio or image",
   "Voice mode"); Producer đang nghĩ → "Stop generating". Mỗi lần gửi 1 bài.
+  1.9.2 (tệp chẩn đoán thật 19–27/12/2026 + trang thật 27/12): thẻ A/B [data-song-list-card] "Which do you prefer?" — hàng bài trong thẻ
+  KHÔNG có More options, nút "Choose the first/second take" (disabled khi bài hai còn tạo), "No preference" → menu Both are good / Both are
+  bad / Skip; hết credit → textarea disabled + "You're out of credits…" trong [data-chat-prompt-pad]; đang gửi → tin nhắn
+  data-turn-key="draft:…" + [data-typing-bubble]; máy chủ từ chối → trả chữ về ô chat; #__next-route-announcer__ [role=alert] = tên trang.
 -->
 <style>
   body { font-family: sans-serif; background: #141414; color: #eee; margin: 0; display: flex; min-height: 100vh; }
@@ -39,7 +43,9 @@
 </nav>
 <main>
   <div id="phien"></div>
-  <div id="soan">
+  <p id="__next-route-announcer__" role="alert">Google Flow Music</p>
+  <div id="soan" data-chat-prompt-pad="">
+    <div id="hetCredit"></div>
     <textarea aria-label="Chat message" placeholder="Cùng sáng tác nào..." maxlength="40000"></textarea>
     <span id="nut"></span>
   </div>
@@ -66,11 +72,28 @@
     if (g) g.addEventListener('click', gui);
   }
   o.addEventListener('input', veNut);
+  let nhap = '';   // tin nhắn đang chờ máy chủ nhận (draft)
   async function gui() {
     const prompt = o.value.trim();
     if (!prompt || ban) return;
     o.value = '';
     ban = true; veNut();
+    if (moi) {
+      nhap = '<div data-turn-key="draft:user-send-1" data-quote-role="user">' + esc(prompt) + '</div><div data-producer-bubble="true" data-typing-bubble="true"><span role="status" aria-label="Thinking"></span></div>';
+      if (!phienId()) $('#phien').innerHTML = nhap;
+      const x = await fetch('/__fm/gui', { method: 'POST', body: JSON.stringify({ tk, prompt, phien: phienId() }) });
+      nhap = '';
+      if (!x.ok) {   // như trang thật: bỏ tin nhắn, trả chữ về ô chat, báo toast vài giây
+        $('#phien').innerHTML = ''; ban = false; o.value = prompt; veNut();
+        $('#toast').innerHTML = '<div role="alert">Something went wrong. Try again.</div>';
+        setTimeout(() => { $('#toast').innerHTML = ''; }, 2000);
+        return;
+      }
+      const r = await x.json();
+      if (!phienId()) history.pushState({}, '', '/fmusic/session/' + r.phien);
+      hoi();
+      return;
+    }
     const r = await (await fetch('/__fm/gui', { method: 'POST', body: JSON.stringify({ tk, prompt, phien: phienId() }) })).json();
     if (!phienId()) history.pushState({}, '', '/fmusic/session/' + r.phien + '?t=true');
     hoi();
@@ -97,6 +120,16 @@
       '<div data-row-actions="true"><button type="button" aria-label="Remix ' + esc(c.ten) + '">⟲</button><button type="button" aria-label="More options for ' + esc(c.ten) + '" aria-haspopup="menu">⋯</button></div>' +
       '</div></div></div></div>';
   }
+  // Hàng bài trong thẻ A/B: không có [data-row-actions] (chưa bỏ phiếu thì không có More options).
+  const hangAB = (c, k, khoa) => '<div role="button" aria-label="Play ' + esc(c.ten) + '" data-clip-row="true" data-disabled=""><button type="button" aria-label="Play ' +
+    esc(c.ten) + '"><span data-art-duration="true">' + dur(c.giay) + '</span></button><a href="/song/' + c.id + '">' + esc(c.ten) + '</a></div>' +
+    '<button type="button" aria-label="Choose the ' + (k ? 'second' : 'first') + ' take"' + (khoa ? ' disabled' : '') + '>Choose</button>';
+  function theAB(t) {
+    const khoa = t.ab === 'rendering';
+    return '<div data-producer-turn="true"><div data-quote-role="producer"><div role="group" data-song-list-card="true"><h3>Which do you prefer?</h3><p>Your feedback improves Google Flow Music. No credits used.</p>' +
+      hangAB(t.clips[0], 0, khoa) + (khoa ? '<div role="button" data-clip-row="true"><span>Untitled</span></div><button type="button" aria-label="Choose the second take" disabled>Choose</button>' : hangAB(t.clips[1], 1, khoa)) +
+      '<button type="button" id="khongChon" data-state="closed"' + (khoa ? ' disabled' : '') + '>No preference</button></div></div></div>';
+  }
   function veMoi(p) {
     let h = '';
     for (const t of p.tin) {
@@ -109,7 +142,8 @@
         h += '</div>';
       } else if (t.trang === 'xong') {
         h += '<div data-producer-turn="true"><div data-quote-role="producer">Warm strings coming right up.</div></div>';
-        for (const c of t.clips) h += hangChat(c, t.chu);
+        if (t.ab) h += theAB(t);
+        else for (const c of t.clips) h += hangChat(c, t.chu);
         h += '<div data-producer-turn="true"><div data-quote-role="producer">Kept the midrange open for your voice-over.</div></div>';
       }
     }
@@ -168,6 +202,8 @@
     return m;
   }
   document.addEventListener('pointerdown', (e) => {
+    const kc = e.target.closest && e.target.closest('#khongChon');
+    if (kc && !kc.disabled) { dongMenu(); const r = kc.getBoundingClientRect(); taoMenu([['Both are good'], ['Both are bad'], ['Skip']], r.left, r.bottom); return; }
     const nut = e.target.closest && e.target.closest('button[aria-label^="More options for"]');
     if (!nut) { if (!(e.target.closest && e.target.closest('[role=menu]'))) dongMenu(); return; }
     dongMenu();
@@ -194,6 +230,11 @@
   document.addEventListener('click', async (e) => {
     const i = e.target.closest && e.target.closest('[role=menuitem]');
     if (!i) return;
+    if (/^(Both are|Skip)/.test(i.textContent)) {
+      const chon = i.textContent; dongMenu();
+      await fetch('/__fm/phieu', { method: 'POST', body: JSON.stringify({ phien: phienId(), chon }) });
+      return;
+    }
     if (i.textContent === 'Download') { moMenuCon(i); return; }
     if (i.textContent !== 'MP3') return;
     const m = i.closest('[role=menu]');
@@ -217,6 +258,7 @@
     fetch('/__fm/vao?tk=' + encodeURIComponent(tk) + '&side=' + side).then((r) => r.json()).catch(() => ({})).then((r) => {
       if (r && r.phien) history.replaceState({}, '', '/fmusic/session/' + r.phien);
       $('#soan').hidden = false;
+      if (r && r.khoa) { o.disabled = true; $('#hetCredit').innerHTML = "You're out of credits. Upgrade to continue using Flow Music.<a href=\"/pricing\"><button>Upgrade</button></a>"; }
       hoi();
     });
   } else hoi();
