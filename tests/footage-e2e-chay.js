@@ -275,6 +275,7 @@ module.exports = function e2eFootage({ win, app, footage, LENH, dieuPhoi }) {
       await go('#ftCoverr', 'KHOA-COVERR-E2E');
       await bam('#ftLuuKhoa');
       await cho(() => footage.caiDat.coverrKey === 'KHOA-COVERR-E2E', 5000, 'lưu khoá Coverr');
+      await cho(() => js("/…-E2E/.test(document.querySelector('#ftCoverr').placeholder) && document.querySelector('#ftCoverr').value === ''"), 5000, 'ô khoá Coverr xoá trắng');
       kiem(await js("/…-E2E/.test(document.querySelector('#ftCoverr').placeholder) && !document.body.innerHTML.includes('KHOA-COVERR-E2E')"), 'khoá Coverr đã lưu, giao diện không hiện nguyên khoá');
       const tep5 = path.join(tam, 'Nhieu_nguon_footage.csv');
       fs.writeFileSync(tep5, 'scene,tu_khoa,giay_can\n50,earth from space,4\n51,jerusalem old city,4\n52,oil lamp,6\n53,desert dunes,6\n');
